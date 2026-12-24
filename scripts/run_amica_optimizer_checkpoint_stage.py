@@ -41,7 +41,7 @@ from scripts.run_amica_binary_stage import (
     validate_prepared_input,
 )
 
-TOTAL_ITERATION_CAP_DEFAULT = 20_000
+TOTAL_ITERATION_CAP_DEFAULT = 100_000
 CHECKPOINT_FIELDS = {
     "completed_iter", "numeigs", "sldet", "numrej", "numdecs", "numincs",
     "numrestarts", "lrate", "lrate0", "rholrate", "rholrate0", "newtrate",
