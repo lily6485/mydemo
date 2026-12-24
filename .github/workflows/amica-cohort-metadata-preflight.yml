@@ -36,6 +36,8 @@ jobs:
       - name: Clone and pin OpenNeuro metadata
         run: |
           set -euo pipefail
+          git config --global user.name "Public-runner cohort metadata preflight"
+          git config --global user.email "research-bot@example.invalid"
           datalad clone https://github.com/OpenNeuroDatasets/ds003838.git "$RUNNER_TEMP/ds003838"
           git -C "$RUNNER_TEMP/ds003838" checkout 2b2929557878cbd1278c7ef5281f6f875b74152a
           test "$(git -C "$RUNNER_TEMP/ds003838" rev-parse HEAD)" = "2b2929557878cbd1278c7ef5281f6f875b74152a"
