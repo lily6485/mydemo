@@ -1,0 +1,206 @@
+name: Public-runner behavioral secondary inference
+
+on:
+  push:
+    branches:
+      - analysis/behavior-secondary-public-run
+    paths:
+      - .github/workflows/behavior-secondary-analysis.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: behavior-secondary-public-run-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  infer:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
+      DATASET_ROOT: ${{ runner.temp }}/ds003838
+      AUDIT_DIR: ${{ runner.temp }}/dataset-audit
+      OUTPUT_DIR: ${{ runner.temp }}/behavior-secondary-output
+      RESEARCH_REF: docs/participant-batching-no-runner-gate
+      PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+
+    steps:
+      - name: Check out public execution repository
+        uses: actions/checkout@v4
+
+      - name: Check out pinned private analysis source
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: docs/participant-batching-no-runner-gate
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: research-source
+
+      - name: Check out private results destination
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: main
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private-results
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: 3.11.18
+
+      - name: Install pinned audit and inference dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y git-annex=10.20251029-1ubuntu1
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install \
+            datalad==1.8.0 \
+            numpy==2.4.6 \
+            pandas==3.1.2 \
+            scipy==1.17.1 \
+            statsmodels==0.14.6 \
+            pytest==9.1.0
+          python -m pip check
+
+      - name: Test the exact private analysis code
+        shell: bash
+        env:
+          PYTHONPATH: research-source:research-source/src
+        run: |
+          set -euo pipefail
+          python -m pytest -q research-source/tests/test_analyze_behavior_secondary.py
+
+      - name: Fetch only lightweight BIDS behavioral and event inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          datalad clone https://github.com/OpenNeuroDatasets/ds003838.git "$DATASET_ROOT"
+          git -C "$DATASET_ROOT" checkout "$DATASET_COMMIT"
+          test "$(git -C "$DATASET_ROOT" rev-parse HEAD)" = "$DATASET_COMMIT"
+          test "$(git -C "$DATASET_ROOT" describe --tags --exact-match)" = "1.0.6"
+          export PYTHONPATH="$GITHUB_WORKSPACE/research-source/src"
+          python research-source/scripts/fetch_audit_inputs.py \
+            --bids-root "$DATASET_ROOT" \
+            --out-dir "$AUDIT_DIR/fetch"
+          python research-source/scripts/audit_bids.py \
+            --bids-root "$DATASET_ROOT" \
+            --out-dir "$AUDIT_DIR"
+          test -s "$AUDIT_DIR/trial_manifest.csv"
+          test ! -f "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.fdt"
+          echo "RAW_EEG_PAYLOAD_FETCHED=false"
+
+      - name: Run secondary inference on the audited trial manifest
+        shell: bash
+        env:
+          PYTHONPATH: research-source:research-source/src
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUTPUT_DIR"
+          python research-source/scripts/analyze_behavior_secondary.py \
+            --trial-manifest "$AUDIT_DIR/trial_manifest.csv" \
+            --output-json "$OUTPUT_DIR/behavior_secondary_results.json" \
+            --output-report "$OUTPUT_DIR/BEHAVIOR_SECONDARY_RESULTS.md" \
+            --bootstrap-replicates 50000 \
+            --seed 20261224
+          python - "$OUTPUT_DIR/behavior_secondary_results.json" <<'PY'
+          import json, pathlib, sys
+          result = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert result["cohort"]["n_participants"] == 64
+          assert result["cohort"]["n_memory_trials"] == 6912
+          assert result["cohort"]["missing_verbatim_transcriptions"] == 17
+          assert result["bootstrap"]["replicates"] == 50000
+          assert result["status"].startswith("secondary_exploratory_behavioral")
+          assert result["block_learning_pattern"]["gee"]["observations"] == 1728
+          print("Behavioral secondary analysis validation: PASS")
+          print("Sequence-length Friedman p =", result["list_length_effect"]["p_value"])
+          print("Block Friedman p =", result["block_learning_pattern"]["p_value"])
+          print("No EEG connectivity or prediction was run.")
+          PY
+
+      - name: Verify private destination permission
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, urllib.request, urllib.error
+          request = urllib.request.Request(
+              "https://api.github.com/repos/lily6485/cogsci2027-network-stability-13",
+              headers={
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              },
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  repo = json.load(response)
+          except urllib.error.HTTPError as error:
+              raise SystemExit(f"Private destination permission check failed: HTTP {error.code}")
+          if (repo.get("permissions") or {}).get("push") is not True:
+              raise SystemExit("PRIVATE_REPO_TOKEN lacks push permission.")
+          print("Private destination push permission: PASS")
+          PY
+
+      - name: Transfer aggregate results and provenance to the private repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          RESULT_BRANCH="results/behavior-secondary-${GITHUB_RUN_ID}"
+          DEST="results/behavior/secondary-inference/run-${GITHUB_RUN_ID}"
+          mkdir -p "private-results/$DEST"
+          cp "$OUTPUT_DIR/behavior_secondary_results.json" "private-results/$DEST/"
+          cp "$OUTPUT_DIR/BEHAVIOR_SECONDARY_RESULTS.md" "private-results/$DEST/"
+          python - "$OUTPUT_DIR/behavior_secondary_results.json" "private-results/$DEST/run_provenance.json" <<'PY'
+          import json, os, pathlib, sys
+          result = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          provenance = {
+              "execution_repository": "lily6485/mydemo",
+              "execution_repository_visibility": "public",
+              "workflow_run_id": int(os.environ["GITHUB_RUN_ID"]),
+              "workflow_commit": os.environ["GITHUB_SHA"],
+              "private_analysis_source_ref": os.environ["RESEARCH_REF"],
+              "dataset_git_commit": result["dataset_git_commit"],
+              "trial_manifest_sha256": result["trial_manifest_sha256"],
+              "processed_primary_participants": 64,
+              "participant_level_rows_transferred": False,
+              "raw_eeg_payload_fetched": False,
+              "raw_eeg_payload_transferred": False,
+              "amica_fit_performed": False,
+              "eeg_connectivity_computed": False,
+              "held_out_network_prediction_computed": False,
+              "negative_control_computed": False,
+              "analysis_status": result["status"],
+          }
+          pathlib.Path(sys.argv[2]).write_text(json.dumps(provenance, indent=2) + "\n")
+          PY
+          git -C private-results config user.name "Public-runner behavioral analysis"
+          git -C private-results config user.email "research-bot@example.invalid"
+          git -C private-results switch -c "$RESULT_BRANCH"
+          git -C private-results add -f "$DEST"
+          git -C private-results commit -m "Add public-runner secondary behavioral inference ${GITHUB_RUN_ID}"
+          result_commit="$(git -C private-results rev-parse HEAD)"
+          git -C private-results push origin "HEAD:refs/heads/$RESULT_BRANCH"
+          remote_commit="$(git -C private-results ls-remote --heads origin "refs/heads/$RESULT_BRANCH" | awk '{print $1}')"
+          test "$remote_commit" = "$result_commit"
+          echo "PRIVATE_RESULT_BRANCH=$RESULT_BRANCH"
+          echo "PRIVATE_RESULT_COMMIT=$result_commit"
+          echo "PRIVATE_RESULT_PATH=$DEST"
+          echo "PRIVATE_RESULT_VERIFIED=true"
+
+      - name: Remove temporary dataset and audit files
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          rm -rf "$DATASET_ROOT" "$AUDIT_DIR" "$OUTPUT_DIR"
+          test ! -e "$DATASET_ROOT"
+          test ! -e "$AUDIT_DIR"
+          test ! -e "$OUTPUT_DIR"
+          echo "Temporary source and audit files removed."
