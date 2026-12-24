@@ -141,4 +141,4 @@ def test_parameter_warm_start_checkpoint_is_not_accepted_as_exact_state(tmp_path
     }
     (tmp_path / "amica_stage_summary.json").write_text(json.dumps(summary), encoding="utf-8")
     with pytest.raises(ValueError, match="optimizer_checkpoint_mode"):
-        validate_previous_checkpoint(tmp_path, participant, "a" * 64, 20_000)
+        validate_previous_checkpoint(tmp_path, participant, "a" * 64, 20_000, 63)
