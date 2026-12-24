@@ -376,29 +376,19 @@ jobs:
         run: |
           set -euo pipefail
           remaining=0
-          cleanup_failed=0
           if [[ -d "$DATASET_ROOT" && -x "$GITHUB_WORKSPACE/venv/bin/datalad" ]]; then
             "$GITHUB_WORKSPACE/venv/bin/datalad" drop \
               --dataset "$DATASET_ROOT" --what all --reckless availability || true
           fi
           if [[ -d "$DATASET_ROOT/.git" ]]; then
             remaining="$(git -C "$DATASET_ROOT" annex find --in=here | wc -l | tr -d ' ')"
-          elif [[ ! -e "$DATASET_ROOT" ]]; then
-            remaining=0
-          else
-            cleanup_failed=1
           fi
-          echo "annex_payload_files_remaining_in_runner=$remaining"
-          if [[ "$remaining" -ne 0 ]]; then
-            cleanup_failed=1
-          fi
+          echo "annex_payload_files_remaining_before_directory_removal=$remaining"
+          # Annex object directories can be read-only; restore owner write/search
+          # permissions before removing this ephemeral hosted-runner clone.
+          chmod -R u+rwX "$DATASET_ROOT" "$PREP_DIR" "$RUN_DIR" 2>/dev/null || true
           rm -rf "$DATASET_ROOT" "$PREP_DIR" "$RUN_DIR"
           test ! -e "$DATASET_ROOT"
           test ! -e "$PREP_DIR"
           test ! -e "$RUN_DIR"
-          echo "runner_dataset_directory_removed=true"
-          echo "runner_preprocessing_directory_removed=true"
-          echo "runner_amica_intermediate_directory_removed=true"
-          if [[ "$cleanup_failed" -ne 0 ]]; then
-            exit 1
-          fi
+          echo "all_temporary_participant_data_removed=true"
