@@ -71,14 +71,22 @@ def prepare(
     dataset_commit: str,
     participant_id: str | None = None,
 ) -> dict:
-    # Preserve the BIDS-facing filename before resolving a Git-annex symlink.
-    # Path.resolve() points at an annex object whose basename is a hash, not the
-    # participant/task filename required for ID inference and validation.
-    source_set_name = set_file.name
+    # Preserve BIDS-facing paths before resolving Git-annex symlinks.
+    # The resolved annex object has a hash basename and its parent is not the
+    # BIDS eeg directory, so infer IDs and locate paired .fdt files from the
+    # original dataset paths, then validate resolved payload locations.
+    source_set_path = set_file
+    source_set_name = source_set_path.name
+    source_fdt_path = source_set_path.with_suffix(".fdt")
+    source_fdt_name = source_fdt_path.name
+    source_fdt_exists = source_fdt_path.is_file()
     dataset_root = dataset_root.resolve()
-    set_file = set_file.resolve()
+    set_file = source_set_path.resolve()
     sidecar_path = sidecar_path.resolve()
     channels_path = channels_path.resolve()
+    source_fdt = source_fdt_path.resolve() if source_fdt_exists else None
+    sidecar_path_bids_name = sidecar_path.name
+    channels_path_bids_name = channels_path.name
     output_dir = output_dir.resolve()
     if participant_id is None:
         match = re.match(r"(sub-\d{3})_task-memory_eeg\.set$", source_set_name)
@@ -106,9 +114,8 @@ def prepare(
     ).stdout.strip()
     if actual_commit != DATASET_COMMIT:
         raise ValueError(f"Dataset checkout is not pinned commit: {actual_commit}")
-    source_fdt = set_file.with_suffix(".fdt")
     source_paths = [set_file, sidecar_path, channels_path]
-    if source_fdt.is_file():
+    if source_fdt is not None:
         source_paths.append(source_fdt)
     for path in source_paths:
         if not path.is_relative_to(dataset_root):
@@ -168,13 +175,13 @@ def prepare(
             "dataset": "OpenNeuro ds003838",
             "dataset_version": DATASET_VERSION,
             "dataset_git_commit": DATASET_COMMIT,
-            "source_set_file": set_file.name,
+            "source_set_file": source_set_name,
             "source_set_sha256": sha256_file(set_file),
             "source_data_storage_mode": (
-                "external_fdt" if source_fdt.is_file() else "eeglab_set_self_contained"
+                "external_fdt" if source_fdt is not None else "eeglab_set_self_contained"
             ),
-            "source_fdt_file": source_fdt.name if source_fdt.is_file() else None,
-            "source_fdt_sha256": sha256_file(source_fdt) if source_fdt.is_file() else None,
+            "source_fdt_file": source_fdt_name if source_fdt is not None else None,
+            "source_fdt_sha256": sha256_file(source_fdt) if source_fdt is not None else None,
             "source_channels_tsv_sha256": sha256_file(channels_path),
             "source_sidecar_sha256": sha256_file(sidecar_path),
             "mne_version": mne.__version__,
