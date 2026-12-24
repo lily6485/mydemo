@@ -476,8 +476,8 @@ jobs:
               completed_iterations = int(valid_ll_indices[-1] + 1) if valid_ll_indices.size else 0
               ll_completed = ll[:completed_iterations]
               progress_matches = re.findall(
-                  r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)"
-                  r"\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)",
+                  r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)"
+                  r"\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)",
                   run_log_text, flags=re.MULTILINE,
               )
               last_logged_progress = progress_matches[-1] if progress_matches else None
