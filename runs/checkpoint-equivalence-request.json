@@ -1,0 +1,16 @@
+{
+  "request_id": "amica-full-optimizer-state-resume-equivalence-2026-12-24-v1",
+  "data_origin": "synthetic_only",
+  "run_continuous_reference": true,
+  "run_checkpointed_segments": [
+    40,
+    60
+  ],
+  "compare_first_resumed_update": true,
+  "compare_model_arrays": "byte-identical",
+  "likelihood_history_max_abs_tolerance": 1e-10,
+  "pinned_upstream_commit": "2b364cd4a995c057a06409de55f0b8ada8a0f1d8",
+  "participant_eeg": false,
+  "raw_eeg_transfer": false,
+  "prepared_fdt_transfer": false
+}
