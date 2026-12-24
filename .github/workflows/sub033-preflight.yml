@@ -41,6 +41,15 @@ jobs:
             df -B1 --output=size,used,avail,pcent /
           } | tee logs/runner-baseline.txt
 
+      - name: Pin system Git to the reported baseline version
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --allow-downgrades git=1:2.34.1-1ubuntu1.20
+          test "$(git --version)" = "git version 2.34.1"
+          git --version
+
       - name: Create analysis virtual environment
         shell: bash
         run: |
