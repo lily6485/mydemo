@@ -1,4 +1,5 @@
 name: AMICA checkpoint equivalence (synthetic only)
+# Retry with checkpointed numeigs restore for load_sphere.
 # Re-run with corrected newline generation in patched Fortran source.
 # Re-run after fixing Fortran source newline generation in the patcher.
 # Retry with single-pass patcher: restore Stmp2 and defer W construction until comp_list load.
