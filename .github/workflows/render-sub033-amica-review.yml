@@ -234,7 +234,7 @@ jobs:
           readme_text = readme_path.read_text()
           readme_text += (
               "\n\n## Coordinate-verified component review report\n\n"
-              "- amica_component_review_report.pdf visualizes the 57 candidate component maps and spectra.\n"
+              "- amica_component_review_report.pdf visualizes the effective candidate component maps and spectra.\n"
               "- Electrode positions come from the pinned BIDS sub-033_task-memory_electrodes.tsv "
               "in ds003838 v1.0.6; coordinate system CTF, units mm.\n"
               "- Sensor-plane display uses CTF +Y (left) horizontally and +X (anterior) vertically. "
