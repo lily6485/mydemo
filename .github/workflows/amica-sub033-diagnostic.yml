@@ -161,7 +161,7 @@ jobs:
           set -euo pipefail
           ./venv/bin/python - <<'PY'
           from __future__ import annotations
-          import hashlib, json, os, subprocess, time
+          import hashlib, json, os, re, subprocess, time
           from pathlib import Path
           import numpy as np
           import mne
@@ -190,9 +190,16 @@ jobs:
           padded.set_eeg_reference(ref_channels="average", projection=False, verbose="ERROR")
           first = int(round(padding_seconds * sfreq))
           count = int(round(duration_seconds * sfreq))
-          data = padded.get_data(picks="eeg", start=first, stop=first + count)
-          if data.shape != (63, count) or not np.isfinite(data).all():
-              raise SystemExit(f"Unexpected or non-finite AMICA input shape: {data.shape}")
+          data_volts = padded.get_data(picks="eeg", start=first, stop=first + count)
+          if data_volts.shape != (63, count) or not np.isfinite(data_volts).all():
+              raise SystemExit(f"Unexpected or non-finite MNE EEG input shape: {data_volts.shape}")
+          # BIDS channels.tsv declares these EEG channels in microV. MNE
+          # stores physical EEG data in volts; the pinned EEGLAB/AMICA wrapper
+          # writes numeric matrices as-is and does not rescale them. Convert
+          # explicitly so the AMICA binary receives the source-unit scale.
+          data = data_volts * 1e6
+          if not np.isfinite(data).all():
+              raise SystemExit("Microvolt conversion produced non-finite AMICA input.")
           # Average reference on 63 EEG channels yields a rank-62 model; keep
           # that explicit PCA dimension, as in the earlier private benchmark.
           pcakeep = 62
@@ -238,7 +245,20 @@ jobs:
               "pcadb": 30.0, "byte_size": 4, "doscaling": 1,
               "scalestep": 1,
           }
-          parameter_text = "\n".join(f"{k} {v}" for k, v in params.items()) + "\n"
+          # The pinned Fortran parser reads some real values with fixed
+          # F15.12/E15.3 descriptors. Scientific-notation tokens without a
+          # decimal point are misinterpreted by those formats. Write explicit
+          # fixed-point decimals and verify the actual values echoed by AMICA.
+          fixed_point_parameters = {
+              "min_dll": "0.0000000001",
+              "min_grad_norm": "0.0000001",
+              "minlrate": "0.00000001",
+              "mineig": "0.000000001",
+              "invsigmin": "0.00000001",
+          }
+          parameter_text = "\n".join(
+              f"{k} {fixed_point_parameters.get(k, v)}" for k, v in params.items()
+          ) + "\n"
           param_path = output / "amica_input_parameters.txt"
           param_path.write_text(parameter_text)
           # AMICA reads the parameter file from its fit directory; the
@@ -256,6 +276,9 @@ jobs:
               "filter_padding_seconds_each_side": padding_seconds,
               "sampling_rate_hz": sfreq,
               "data_units_from_mne": "volts",
+              "bids_declared_channel_units": "microV",
+              "amica_input_units": "microV",
+              "mne_to_amica_scale_factor": 1000000.0,
               "filter_hz": [1.0, 45.0],
               "reference": "average EEG reference",
               "n_channels": len(channel_names),
@@ -264,6 +287,8 @@ jobs:
               "pcakeep": pcakeep,
               "n_samples": int(count),
               "input_float32_fortran_order_sha256": input_sha256,
+              "input_payload_units": "microV",
+              "input_payload_scale_factor_from_mne_volts": 1000000.0,
               "source_article_does_not_report_amica_numeric_settings": True,
               "purpose": "single-participant two-minute official-AMICA implementation feasibility diagnostic only",
               "not_applied_to_connectivity": True,
@@ -311,6 +336,39 @@ jobs:
           }
 
           try:
+              run_log_text = log_path.read_text(errors="replace")
+              expected_runtime_parameters = {
+                  "min dll": 1e-10,
+                  "min grad norm": 1e-7,
+                  "minimum lrate": 1e-8,
+                  "minimum data covariance eigenvalue": 1e-9,
+                  "invsigmin": 1e-8,
+              }
+              runtime_parameter_checks = {}
+              for label, expected_value in expected_runtime_parameters.items():
+                  match = re.search(
+                      rf"^\s*{re.escape(label)}\s*=\s*"
+                      rf"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?)",
+                      run_log_text,
+                      flags=re.MULTILINE,
+                  )
+                  if match is None:
+                      raise ValueError(f"AMICA log is missing runtime parameter echo: {label}")
+                  observed_value = float(match.group(1))
+                  matches_expected = bool(np.isclose(
+                      observed_value, expected_value, rtol=1e-10, atol=0.0
+                  ))
+                  runtime_parameter_checks[label] = {
+                      "expected": expected_value,
+                      "observed": observed_value,
+                      "matches": matches_expected,
+                  }
+                  if not matches_expected:
+                      raise ValueError(
+                          f"AMICA runtime parameter {label}={observed_value:g}; "
+                          f"expected {expected_value:g}"
+                      )
+
               w_raw = np.fromfile(fit_dir / "W", dtype=np.float64)
               s_raw = np.fromfile(fit_dir / "S", dtype=np.float64)
               mean = np.fromfile(fit_dir / "mean", dtype=np.float64)
@@ -421,6 +479,10 @@ jobs:
                   "component_review_bundle_ready": True,
                   "requested_pcakeep": pcakeep,
                   "effective_num_components": num_components,
+                  "runtime_parameters_match_declared": True,
+                  "runtime_parameter_checks": runtime_parameter_checks,
+                  "amica_input_units": "microV",
+                  "mne_to_amica_scale_factor": 1000000.0,
                   "unmixing_matrix_shape": list(unmixing.shape),
                   "sphering_matrix_shape": list(sphering.shape),
                   "mean_shape": list(mean.shape),
@@ -504,6 +566,8 @@ jobs:
               "- Source AMICA: sccn/amica commit 2b364cd4a995c057a06409de55f0b8ada8a0f1d8\n"
               "- Window: task memory recording 240–360 s, with 10 s filter padding each side\n"
               "- Preprocessing before fit: 1–45 Hz and average EEG reference\n"
+              "- BIDS declares the EEG channel units as microV. MNE reads volts, so the input matrix was multiplied by 1e6 before the pinned wrapper-style float32 write; the pinned wrapper writes numeric input arrays without unit conversion.\n"
+              "- The AMICA log's echoed min_dll, min_grad_norm, minlrate, mineig, and invsigmin values are checked against the declared values to catch Fortran fixed-format input misparsing.\n"
               "- Connectivity outputs were not recalculated or changed.\n"
               "- Raw EEG and AMICA input samples are not included.\n"
               "- The source article does not state the numerical AMICA fit settings; "
@@ -550,6 +614,8 @@ jobs:
               "fit_usable_for_component_review": fit.get("fit_usable_for_component_review", False),
               "component_review_bundle_ready": fit.get("component_review_bundle_ready", False),
               "effective_num_components": fit.get("effective_num_components"),
+              "amica_input_units": fit.get("amica_input_units"),
+              "runtime_parameters_match_declared": fit.get("runtime_parameters_match_declared", False),
               "convergence_status": fit["convergence_status"],
               "raw_eeg_included": False,
           }, indent=2))
