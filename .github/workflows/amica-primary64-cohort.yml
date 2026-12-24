@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: primary64-fullrecording-amica
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   tests:
@@ -254,7 +254,8 @@ jobs:
             --channels-tsv "$DATASET_ROOT/$PARTICIPANT_ID/eeg/${PARTICIPANT_ID}_task-memory_channels.tsv" \
             --output-dir "$PREP_DIR" \
             --dataset-root "$DATASET_ROOT" \
-            --dataset-commit "$DATASET_COMMIT"
+            --dataset-commit "$DATASET_COMMIT" \
+            --participant-id "$PARTICIPANT_ID"
           python - "$PREP_DIR/amica_preprocessing_metadata.json" "$PARTICIPANT_ID" <<'PY'
           import json, pathlib, sys
           d=json.loads(pathlib.Path(sys.argv[1]).read_text())
