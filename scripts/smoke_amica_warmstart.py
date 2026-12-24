@@ -27,7 +27,6 @@ LOAD_MESSAGES = (
     "reading sbeta init from:",
     "reading rho init from:",
     "reading mean from:",
-    "reading S from:",
 )
 
 
@@ -57,6 +56,10 @@ def verify_log(log_path: Path, require_loads: bool) -> dict[str, float]:
         missing = [message for message in LOAD_MESSAGES if message not in log]
         if missing:
             raise RuntimeError(f"Warm-start failed to load all model parameters: {missing}")
+        if "getting the sphering matrix" not in log:
+            raise RuntimeError("Warm-start did not recompute the deterministic sphering matrix")
+        if "reading S from:" in log:
+            raise RuntimeError("Unexpected unsafe load_sphere branch was activated")
     return observed
 
 
@@ -201,7 +204,8 @@ def main() -> None:
         "phase_iterations": args.stage_iterations,
         "phase_1": phase_1,
         "phase_2": phase_2,
-        "all_9_warm_start_parameters_loaded": phase_2["loaded_all_parameters"],
+        "all_8_warm_start_parameters_loaded": phase_2["loaded_all_parameters"],
+        "sphering_recomputed_from_same_input": True,
         "optimizer_state_restored": False,
         "numerical_equivalence_to_uninterrupted_run_claimed": False,
         "amica_convergence_claimed": False,
