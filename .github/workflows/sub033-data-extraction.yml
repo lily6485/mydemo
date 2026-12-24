@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   extract-sub033:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
       - name: Checkout mirrored project source
@@ -26,7 +26,7 @@ jobs:
       - name: Set up exact Python version
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11.13"
+          python-version: "3.11.18"
 
       - name: Record actual runner baseline
         shell: bash
@@ -44,17 +44,16 @@ jobs:
             df -B1 --output=size,used,avail,pcent /
           } | tee logs/runner-baseline.txt
 
-      - name: Install pinned Git and DataLad system dependency
+      - name: Install the git-annex version used by the successful private workflow
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --allow-downgrades \
-            git=1:2.34.1-1ubuntu1.20 \
-            git-man=1:2.34.1-1ubuntu1.20 \
-            git-annex
-          test "$(git --version)" = "git version 2.34.1"
+          sudo apt-get install -y git-annex=10.20251029-1ubuntu1
+          git --version
           git annex version
+          git config --global user.name "CogSci EEG public-runner pilot"
+          git config --global user.email "research-bot@example.invalid"
 
       - name: Create the version-recorded Python environment
         shell: bash
@@ -80,7 +79,7 @@ jobs:
           ruff==0.17.8
           EOF
 
-          ./venv/bin/python -m pip install -c logs/known-version-constraints.txt datalad
+          ./venv/bin/python -m pip install -c logs/known-version-constraints.txt datalad==1.8.0
           ./venv/bin/python -m pip install -c logs/known-version-constraints.txt -e ".[test]"
           ./venv/bin/python -m pip check
           ./venv/bin/python -m pip freeze --all | tee logs/pip-freeze-all.txt
