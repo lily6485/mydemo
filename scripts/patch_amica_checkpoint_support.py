@@ -369,6 +369,7 @@ do irng = 1,rng_size
 end do
 close(32)
 call random_seed(put=rng_state)
+print *, 'Restored AMICA RNG checkpoint with seed vector size ', rng_size; call flush(6)
 deallocate(rng_state)
 end subroutine restore_checkpoint_rng
 
