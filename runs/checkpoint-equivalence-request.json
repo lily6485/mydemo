@@ -1,5 +1,5 @@
 {
-  "request_id": "amica-full-optimizer-state-resume-equivalence-2026-12-24-v1",
+  "request_id": "amica-full-optimizer-state-resume-equivalence-2026-12-24-v2-report-fix",
   "data_origin": "synthetic_only",
   "run_continuous_reference": true,
   "run_checkpointed_segments": [
@@ -12,5 +12,6 @@
   "pinned_upstream_commit": "2b364cd4a995c057a06409de55f0b8ada8a0f1d8",
   "participant_eeg": false,
   "raw_eeg_transfer": false,
-  "prepared_fdt_transfer": false
+  "prepared_fdt_transfer": false,
+  "reason_for_rerun": "The prior public synthetic run produced byte-identical model files and LL, but the report's exact-match branch left finite/difference fields null. The comparator now always computes finite and zero-difference metrics for identical floating-point arrays."
 }
