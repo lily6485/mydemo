@@ -85,6 +85,7 @@ jobs:
           ./venv/bin/python -m pip freeze --all | tee logs/pip-freeze-all.txt
           ./venv/bin/python -m datalad --version
           ./venv/bin/python scripts/check_environment.py
+          echo "$GITHUB_WORKSPACE/venv/bin" >> "$GITHUB_PATH"
 
       - name: Pin and verify the OpenNeuro source snapshot
         shell: bash
