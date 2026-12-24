@@ -1,4 +1,5 @@
 name: AMICA checkpoint equivalence (synthetic only)
+# Retry after fixing load_comp_list source path and load_sphere Stmp2 allocation.
 # Re-run with a deterministic full-length test seed and non-singular random initialization.
 # Re-run after disabling the synthetic test's internal min-gradient escape hatch.
 # Retry with GNU intrinsic vector-math compatibility routines added to both builds.
