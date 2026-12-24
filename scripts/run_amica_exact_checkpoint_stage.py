@@ -105,11 +105,17 @@ def validate_checkpoint(checkpoint: Path, participant_id: str, prep: dict[str, A
         "upstream_amica_commit": AMICA_COMMIT,
         "full_recording": True,
         "amica_input_sha256": prep["amica_input_sha256"],
-        "optimizer_state_restored": summary.get("optimizer_state_restored"),
     }
     for key, expected in required_meta.items():
         if summary.get(key) != expected:
             raise ValueError(f"Exact checkpoint provenance mismatch: {key}")
+    if not isinstance(summary.get("optimizer_state_restored"), bool):
+        raise ValueError("Exact checkpoint lacks optimizer-state restoration provenance")
+    if summary.get("fortran_rng_state_restored") is not summary.get("optimizer_state_restored"):
+        raise ValueError("Exact checkpoint optimizer/RNG restoration provenance disagrees")
+    expected_fingerprint = hashlib.sha256(json.dumps(build_manifest,sort_keys=True).encode()).hexdigest()
+    if summary.get("build_fingerprint_sha256") != expected_fingerprint:
+        raise ValueError("Exact checkpoint build fingerprint in summary does not match current build")
     if summary.get("convergence_criteria_met") is True:
         raise ValueError("Participant already met explicit AMICA convergence criteria; do not resume")
     old_build = json.loads((checkpoint / "amica_build_manifest.json").read_text(encoding="utf-8"))
@@ -124,6 +130,15 @@ def validate_checkpoint(checkpoint: Path, participant_id: str, prep: dict[str, A
         raise ValueError(f"Invalid exact checkpoint iteration {completed}")
     if int(summary["cumulative_stage_iteration_count"]) != completed:
         raise ValueError("Checkpoint iteration counter disagrees with stage summary")
+    if (checkpoint / "LL").stat().st_size != max_total_iter * 8:
+        raise ValueError("Checkpoint LL array does not retain the fixed global iteration length")
+    hashes_path = checkpoint / "sha256_manifest.json"
+    if not hashes_path.is_file():
+        raise FileNotFoundError("Exact checkpoint lacks sha256_manifest.json")
+    saved_hashes = json.loads(hashes_path.read_text(encoding="utf-8"))
+    for name in CHECKPOINT_FILES:
+        if saved_hashes.get(name) != sha256(checkpoint / name):
+            raise ValueError(f"Exact checkpoint hash mismatch: {name}")
     rng_lines = (checkpoint / "checkpoint_rng_state.txt").read_text(encoding="ascii").splitlines()
     if not rng_lines or int(rng_lines[0].strip()) < 1 or len(rng_lines) != int(rng_lines[0].strip()) + 1:
         raise ValueError("Malformed Fortran RNG checkpoint")
@@ -252,9 +267,17 @@ def run_stage(args: argparse.Namespace) -> dict[str, Any]:
         missing = [name for name in required if f"reading {name} " not in log_text and name != "comp_list"]
         if missing:
             raise RuntimeError(f"AMICA resume did not load expected checkpoint parameters: {missing}")
-        for token in ("Restored LL prefix through iteration", "resume_lrate =", "resume_rholrate ="):
+        for token in (
+            "Restored LL prefix through iteration", "Restored AMICA RNG checkpoint",
+            "resume_lrate =", "resume_rholrate =",
+        ):
             if token not in log_text:
                 raise RuntimeError(f"AMICA exact resume log lacks state restore marker: {token}")
+        for key in ("A", "c", "gm", "alpha", "mu", "sbeta", "rho", "mean", "S_loaded"):
+            if load_checks.get(key) is not True:
+                raise RuntimeError(f"AMICA exact resume did not load checkpoint field {key}")
+        if load_checks.get("S_recomputed_from_same_input") is True:
+            raise RuntimeError("AMICA exact resume recomputed sphering instead of restoring checkpoint S")
     state_path = outdir / "checkpoint_state.txt"
     rng_path = outdir / "checkpoint_rng_state.txt"
     if not state_path.is_file() or not rng_path.is_file():
@@ -269,7 +292,10 @@ def run_stage(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError(f"LL record length {ll.size} != max_total_iter {args.max_total_iter}")
     if not np.isfinite(ll[:completed]).all() or np.any(ll[:completed] == 0.0):
         raise ValueError("LL prefix contains non-finite or zero values")
-    n_components = math.isqrt((outdir / "W").stat().st_size // 8)
+    w_bytes = (outdir / "W").stat().st_size
+    n_components = math.isqrt(w_bytes // 8)
+    if n_components < 1 or n_components*n_components*8 != w_bytes:
+        raise ValueError("AMICA W output is not a square float64 matrix")
     expected_sizes = {
         "A": n_components*n_components*8, "W": n_components*n_components*8,
         "S": 63*63*8, "mean": 63*8, "c": n_components*8, "gm": 8,
@@ -308,6 +334,7 @@ def run_stage(args: argparse.Namespace) -> dict[str, Any]:
         "num_models": 1,
         "num_mix_comps": 3,
         "pcakeep": n_components,
+        "n_components": n_components,
         "global_max_iter": args.max_total_iter,
         "segment_start_iter": previous_iter + 1,
         "segment_end_iter": completed,
