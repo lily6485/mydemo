@@ -25,4 +25,4 @@ jobs:
       - name: Run synthetic preprocessing, AMICA and component-review tests
         run: |
           set -euo pipefail
-          python -m pytest -q tests/test_amica_binary_stage.py tests/test_prepare_fullrecording_amica_input.py tests/test_validate_primary_amica_cohort.py tests/test_amica_component_review_bundle.py
+          python -m pytest -q tests/test_amica_binary_stage.py tests/test_prepare_fullrecording_amica_input.py tests/test_validate_primary_amica_cohort.py tests/test_amica_component_review_bundle.py tests/test_amica_checkpoint_patch.py tests/test_amica_exact_checkpoint_runner.py
