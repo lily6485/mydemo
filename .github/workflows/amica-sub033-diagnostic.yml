@@ -1,6 +1,11 @@
 name: Official AMICA sub-033 feasibility diagnostic (private outputs only)
 
 on:
+  push:
+    branches:
+      - diagnostics/amica-sub033-maxiter5000
+    paths:
+      - .github/workflows/amica-sub033-diagnostic.yml
   workflow_dispatch:
 
 permissions:
@@ -219,7 +224,7 @@ jobs:
               "blk_step": 16, "blk_max": 128, "num_models": 1,
               "max_threads": 4, "use_min_dll": 1, "min_dll": 1e-10,
               "use_grad_norm": 1, "min_grad_norm": 1e-7,
-              "num_mix_comps": 3, "pdftype": 0, "max_iter": 2500,
+              "num_mix_comps": 3, "pdftype": 0, "max_iter": 5000,
               "num_samples": 1, "data_dim": 63, "field_dim": count,
               "field_blocksize": 1, "do_history": 0, "histstep": 10,
               "lrate": 0.01, "minlrate": 1e-8, "mineig": 1e-9,
@@ -319,6 +324,10 @@ jobs:
               "n_channels": len(channel_names),
               "pcakeep": pcakeep,
               "max_iter": params["max_iter"],
+              "baseline_wrapper_default_max_iter": 2500,
+              "diagnostic_type": "extended_iteration_cap_feasibility",
+              "initialization_mode": "fresh_random_initialization",
+              "warm_started_from_prior_run": False,
               "max_threads": params["max_threads"],
               "elapsed_seconds": elapsed,
               "timed_out": timed_out,
@@ -580,6 +589,8 @@ jobs:
               "the pinned upstream runamica17_nsg.m defaults are recorded in "
               "amica_input_parameters.txt.\n"
               "- Effective component count is inferred from the square W matrix using the pinned upstream reader semantics; it may be below requested pcakeep.\n"
+              "- This run raises only the optimizer iteration cap to 5,000 (pinned NSG wrapper default: 2,500); all other declared AMICA settings and the 120-second input window remain unchanged.\n"
+              "- This is an independent fresh initialization, not a warm-start continuation of an earlier run; it tests whether a larger iteration cap can meet the same logged stop criteria.\n"
               "- The blank component-review template contains no automatic labels or removal decisions.\n"
               "- This 120-second window is not full-recording/source-equivalent AMICA. Finite maps/spectra are diagnostic-only and are not eligible for human component adjudication, regardless of window-level convergence.\n"
               "- Manual ocular/single-electrode component adjudication and visual "
@@ -606,6 +617,10 @@ jobs:
               "amica_input_samples_included": False,
               "connectivity_outputs_modified": False,
               "confirmatory_model_ready": False,
+              "diagnostic_type": fit.get("diagnostic_type"),
+              "baseline_wrapper_default_max_iter": fit.get("baseline_wrapper_default_max_iter"),
+              "initialization_mode": fit.get("initialization_mode"),
+              "warm_started_from_prior_run": fit.get("warm_started_from_prior_run"),
               "fit_usable": bool(fit.get("fit_usable", False)),
               "fit_usable_for_component_review": bool(fit.get("fit_usable_for_component_review", False)),
               "component_review_bundle_ready": bool(fit.get("component_review_bundle_ready", False)),
