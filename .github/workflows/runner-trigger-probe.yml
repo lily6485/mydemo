@@ -1,14 +1,92 @@
-name: Synthetic runner trigger probe
-'on':
+name: AMICA checkpoint equivalence (synthetic only)
+
+on:
   push:
     branches:
       - amica/checkpoint-resume-validation
 
+permissions:
+  contents: read
+
 jobs:
-  trigger:
+  verify-checkpoint-equivalence:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
-      - name: Confirm public runner dispatch
+      - name: Checkout public execution repository
+        uses: actions/checkout@v4
+
+      - name: Checkout private checkpoint source and test harness
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: docs/participant-batching-no-runner-gate
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: research-source
+
+      - name: Checkout exact upstream AMICA source commit
+        uses: actions/checkout@v4
+        with:
+          repository: sccn/amica
+          ref: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+          path: amica-upstream
+
+      - name: Install same-build Fortran, MPI, BLAS and test runtime
+        shell: bash
         run: |
-          echo "PUBLIC_RUNNER_TRIGGER_PROBE=ok"
-          uname -a
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            gfortran \
+            libopenblas-dev \
+            libopenmpi-dev \
+            openmpi-bin
+          command -v mpifort
+          command -v mpirun
+          gfortran --version | head -n 1
+          mpifort --version | head -n 1
+          mpirun --version | head -n 1
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install numpy==2.4.6
+          python -m pip check
+
+      - name: Run continuous-versus-resumed numerical equivalence test
+        shell: bash
+        env:
+          OMP_NUM_THREADS: "2"
+          OMP_DYNAMIC: "FALSE"
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -euo pipefail
+          workdir="${RUNNER_TEMP}/amica-checkpoint-equivalence"
+          python research-source/scripts/test_amica_checkpoint_equivalence.py \
+            --upstream-source-dir amica-upstream \
+            --work-dir "$workdir" \
+            --compiler mpifort \
+            --threads 2 \
+            --seed 20261224
+          test -s "$workdir/checkpoint_equivalence_result.json"
+          python - "$workdir/checkpoint_equivalence_result.json" <<'PY'
+          import json, pathlib, sys
+          result = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert result["status"] == "synthetic_checkpoint_resume_bitwise_equivalence_pass"
+          assert result["pinned_upstream_commit"] == "2b364cd4a995c057a06409de55f0b8ada8a0f1d8"
+          assert result["reference_iterations"] == 100
+          assert result["first_segment_iterations"] == 40
+          assert result["resumed_iterations"] == 60
+          assert result["used_ds003838_data"] is False
+          assert result["raw_eeg_fetched"] is False
+          assert result["confirmatory_model_ready"] is False
+          assert all(x["byte_identical"] for x in result["compared_model_outputs"].values())
+          print("PASS: all saved AMICA model outputs and LL history are byte-identical.")
+          print("Synthetic software-equivalence test only; no EEG was processed.")
+          PY
+
+      - name: Remove synthetic input and intermediate model files
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          rm -rf "${RUNNER_TEMP}/amica-checkpoint-equivalence" amica-upstream research-source
+          test ! -e "${RUNNER_TEMP}/amica-checkpoint-equivalence"
+          echo "Synthetic FDT and all intermediate models removed."
