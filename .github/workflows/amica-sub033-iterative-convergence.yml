@@ -86,7 +86,7 @@ jobs:
           git -C "$DATASET_ROOT" checkout "$DATASET_COMMIT"
           test "$(git -C "$DATASET_ROOT" rev-parse HEAD)" = "$DATASET_COMMIT"
           test "$(git -C "$DATASET_ROOT" describe --tags --exact-match)" = "1.0.6"
-          datalad get "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.set" "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.json" "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_channels.tsv"
+          datalad -C "$DATASET_ROOT" get sub-033/eeg/sub-033_task-memory_eeg.set sub-033/eeg/sub-033_task-memory_eeg.json sub-033/eeg/sub-033_task-memory_channels.tsv
           test -s "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.set"
           test ! -e "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.fdt"
       - name: Prepare frozen full-recording MNE input
