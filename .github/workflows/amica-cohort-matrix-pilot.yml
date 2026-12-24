@@ -33,7 +33,13 @@ jobs:
           req=json.loads(pathlib.Path(sys.argv[1]).read_text())
           roster=json.loads(pathlib.Path(sys.argv[2]).read_text())
           allowed=set(roster["primary_participants"])
-          ids=req["participants"]
+          ids=req.get("participants", [])
+          if req.get("disabled") is True:
+              print("participants=[]")
+              print("max_iter="+str(int(req.get("max_iter_per_stage",100))))
+              print("threads="+str(int(req.get("threads",4))))
+              print("PILOT_DISABLED=true")
+              raise SystemExit(0)
           if not isinstance(ids,list) or not ids or len(ids)!=len(set(ids)):
               raise SystemExit("Participant request must be a non-empty unique list.")
           if not set(ids).issubset(allowed) or "sub-094" in ids:
