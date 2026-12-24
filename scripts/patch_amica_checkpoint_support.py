@@ -239,7 +239,7 @@ if (resume_iter < 0 .or. resume_iter >= segment_end_iter .or. segment_end_iter >
 end if
 iter = resume_iter + 1
 last_completed_iter = resume_iter
-numrej = 0
+if (resume_iter <= 0) numrej = 0
 
 
 call system_clock(c1)
