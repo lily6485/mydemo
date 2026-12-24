@@ -316,72 +316,137 @@ jobs:
               mean = np.fromfile(fit_dir / "mean", dtype=np.float64)
               ll_path = fit_dir / "LL"
               ll = np.fromfile(ll_path, dtype=np.float64) if ll_path.exists() else np.array([])
-              if w_raw.size != pcakeep * pcakeep:
-                  raise ValueError(f"W contains {w_raw.size} values; expected {pcakeep * pcakeep}")
-              if mean.size != len(channel_names):
-                  raise ValueError(f"mean contains {mean.size} values; expected {len(channel_names)}")
+
+              # Match the pinned upstream loadmodout15.m reader: num_pcs is
+              # inferred from the square W file, while mean and S retain the
+              # original data-channel dimension. pcakeep is only the request.
+              if w_raw.size == 0:
+                  raise ValueError("W output is empty")
+              num_components = int(np.sqrt(w_raw.size))
+              if num_components * num_components != w_raw.size:
+                  raise ValueError(f"W contains {w_raw.size} values, not a square matrix")
+              if num_components <= 0 or num_components > pcakeep or num_components > len(channel_names):
+                  raise ValueError(
+                      f"Effective W dimension {num_components} is inconsistent with "
+                      f"requested pcakeep={pcakeep} and n_channels={len(channel_names)}"
+                  )
+              if not np.isfinite(w_raw).all():
+                  raise ValueError("W contains non-finite values")
+              if mean.size != len(channel_names) or not np.isfinite(mean).all():
+                  raise ValueError(
+                      f"mean must contain {len(channel_names)} finite channel values; found {mean.size}"
+                  )
+
               if s_raw.size == len(channel_names) ** 2:
                   sphering = s_raw.reshape((len(channel_names), len(channel_names)), order="F")
-              elif s_raw.size == pcakeep * len(channel_names):
-                  sphering = s_raw.reshape((pcakeep, len(channel_names)), order="F")
+              elif s_raw.size == num_components * len(channel_names):
+                  sphering = s_raw.reshape((num_components, len(channel_names)), order="F")
               else:
-                  raise ValueError(f"S contains {s_raw.size} values; cannot infer sphering dimensions")
-              unmixing = w_raw.reshape((pcakeep, pcakeep), order="F")
-              mixing = np.linalg.pinv(unmixing @ sphering[:pcakeep, :])
+                  raise ValueError(
+                      f"S contains {s_raw.size} values; expected either "
+                      f"{len(channel_names) ** 2} (full channel space) or "
+                      f"{num_components * len(channel_names)} (effective component space)"
+                  )
+              if not np.isfinite(sphering).all():
+                  raise ValueError("S contains non-finite values")
+
+              unmixing = w_raw.reshape((num_components, num_components), order="F")
+              effective_sphering = sphering[:num_components, :]
+              mixing = np.linalg.pinv(unmixing @ effective_sphering)
               norms = np.linalg.norm(mixing, axis=0)
               if not np.isfinite(mixing).all() or np.any(norms <= 0):
                   raise ValueError("Non-finite or degenerate component maps")
               mixing = mixing / norms
+
+              component_ids = np.arange(1, num_components + 1)
               np.savetxt(
                   output / "amica_component_maps.csv",
-                  np.column_stack([np.arange(1, pcakeep + 1), mixing.T]),
+                  np.column_stack([component_ids, mixing.T]),
                   delimiter=",",
                   header="component_id," + ",".join(channel_names),
                   comments="",
               )
-              sources = unmixing @ (sphering[:pcakeep, :] @ (data - mean[:, None]))
+
+              sources = unmixing @ (effective_sphering @ (data - mean[:, None]))
               freqs, psd = welch(
                   sources, fs=sfreq, nperseg=min(4096, sources.shape[1]),
                   noverlap=min(2048, sources.shape[1] // 2),
                   axis=-1, average="median",
               )
               keep = (freqs >= 1.0) & (freqs <= 45.0)
+              if not np.any(keep):
+                  raise ValueError("No spectral bins fall in the requested 1-45 Hz review band")
               psd_table = np.column_stack([freqs[keep], psd[:, keep].T])
               np.savetxt(
                   output / "amica_component_spectra.csv",
                   psd_table, delimiter=",",
-                  header="frequency_hz," + ",".join(f"component_{i+1:02d}" for i in range(pcakeep)),
+                  header="frequency_hz," + ",".join(f"component_{i:02d}" for i in component_ids),
                   comments="",
               )
+
               fractions = (np.max(np.abs(mixing), axis=0) ** 2) / np.sum(mixing ** 2, axis=0)
               peaks = np.argmax(np.abs(mixing), axis=0)
               metrics = np.column_stack([
-                  np.arange(1, pcakeep + 1),
+                  component_ids,
                   np.var(sources, axis=1),
                   kurtosis(sources, axis=1, fisher=True, bias=False),
                   peaks + 1,
                   fractions,
               ])
+              if not np.isfinite(psd[:, keep]).all() or not np.isfinite(metrics).all():
+                  raise ValueError("Component spectra or descriptive metrics contain non-finite values")
               np.savetxt(
                   output / "amica_component_metrics.csv", metrics, delimiter=",",
                   header="component_id,activation_variance,activation_excess_kurtosis,peak_channel_index,peak_channel_energy_fraction",
                   comments="",
               )
+
+              # Blank adjudication template only: no numerical or automatic
+              # ocular/single-electrode labels are generated by this workflow.
+              review_lines = [
+                  "component_id,reviewer,review_date,classification,action,evidence_notes"
+              ]
+              review_lines.extend(f"{i},,,,," for i in component_ids)
+              (output / "amica_component_review_template.csv").write_text(
+                  "\n".join(review_lines) + "\n"
+              )
+
+              run_log_text = log_path.read_text(errors="replace")
+              stopped_by_max_iter = bool(ll.size >= params["max_iter"]) or (
+                  f"{params['max_iter']} / {params['max_iter']}" in run_log_text
+              )
               summary.update({
                   "fit_usable": True,
+                  "fit_usable_for_component_review": True,
+                  "component_review_bundle_ready": True,
+                  "requested_pcakeep": pcakeep,
+                  "effective_num_components": num_components,
+                  "unmixing_matrix_shape": list(unmixing.shape),
+                  "sphering_matrix_shape": list(sphering.shape),
+                  "mean_shape": list(mean.shape),
                   "component_maps_shape": list(mixing.shape),
                   "component_maps_finite": bool(np.isfinite(mixing).all()),
                   "component_spectra_shape": list(psd[:, keep].shape),
                   "component_spectra_finite": bool(np.isfinite(psd[:, keep]).all()),
+                  "component_metrics_finite": bool(np.isfinite(metrics).all()),
+                  "component_review_template_rows": int(num_components),
                   "iterations_reported_in_LL_file": int(ll.size),
                   "final_log_likelihood": float(ll[-1]) if ll.size and np.isfinite(ll[-1]) else None,
-                  "convergence_status": "matrix outputs finite; explicit stopping criterion not established from this diagnostic parser",
+                  "stopped_by_max_iter": stopped_by_max_iter,
+                  "convergence_status": (
+                      "not_established_stopped_by_max_iter"
+                      if stopped_by_max_iter else
+                      "not_established"
+                  ),
                   "convergence_criteria_met": None,
+                  "component_adjudication_complete": False,
+                  "not_applied_to_connectivity": True,
               })
           except Exception as exc:
               summary["output_parse_error"] = f"{type(exc).__name__}: {exc}"
               summary["fit_usable"] = False
-
+              summary["fit_usable_for_component_review"] = False
+              summary["component_review_bundle_ready"] = False
           (output / "amica_fit_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
           input_path.unlink(missing_ok=True)
           padded.close()
@@ -408,7 +473,7 @@ jobs:
           }
           optional = {
               "amica_component_maps.csv", "amica_component_spectra.csv",
-              "amica_component_metrics.csv",
+              "amica_component_metrics.csv", "amica_component_review_template.csv",
           }
           actual = {p.name for p in source.iterdir() if p.is_file()}
           if not required.issubset(actual) or not actual.issubset(required | optional):
@@ -421,6 +486,12 @@ jobs:
               raise SystemExit("Refusing transfer: dataset snapshot mismatch")
           if prep["confirmatory_model_ready"] is not False or fit["confirmatory_model_ready"] is not False:
               raise SystemExit("Refusing transfer: confirmatory gate changed")
+          component_bundle = {
+              "amica_component_maps.csv", "amica_component_spectra.csv",
+              "amica_component_metrics.csv", "amica_component_review_template.csv",
+          }
+          if fit.get("fit_usable_for_component_review") is True and not component_bundle.issubset(actual):
+              raise SystemExit("Refusing transfer: parser marked the review bundle ready but files are missing")
           for name in sorted(actual):
               shutil.copy2(source / name, dest / name)
           readme = (
@@ -438,6 +509,9 @@ jobs:
               "- The source article does not state the numerical AMICA fit settings; "
               "the pinned upstream runamica17_nsg.m defaults are recorded in "
               "amica_input_parameters.txt.\n"
+              "- Effective component count is inferred from the square W matrix using the pinned upstream reader semantics; it may be below requested pcakeep.\n"
+              "- The blank component-review template contains no automatic labels or removal decisions.\n"
+              "- Finite review files do not establish AMICA convergence.\n"
               "- Manual ocular/single-electrode component adjudication and visual "
               "residual-epoch review remain open.\n"
           )
@@ -462,12 +536,20 @@ jobs:
               "amica_input_samples_included": False,
               "connectivity_outputs_modified": False,
               "confirmatory_model_ready": False,
+              "fit_usable_for_component_review": bool(fit.get("fit_usable_for_component_review", False)),
+              "component_review_bundle_ready": bool(fit.get("component_review_bundle_ready", False)),
+              "effective_num_components": fit.get("effective_num_components"),
+              "convergence_status": fit.get("convergence_status"),
+              "component_adjudication_complete": False,
               "files": records,
           }
           (dest / "private_transfer_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
           print(json.dumps({
               "private_file_count": len(records) + 1,
               "fit_usable": fit["fit_usable"],
+              "fit_usable_for_component_review": fit.get("fit_usable_for_component_review", False),
+              "component_review_bundle_ready": fit.get("component_review_bundle_ready", False),
+              "effective_num_components": fit.get("effective_num_components"),
               "convergence_status": fit["convergence_status"],
               "raw_eeg_included": False,
           }, indent=2))
@@ -493,21 +575,49 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -d "$GITHUB_WORKSPACE/ds003838" && -x "$GITHUB_WORKSPACE/venv/bin/datalad" ]]; then
-            # Run from outside the dataset; DataLad refuses to drop the
-            # current working directory when the shell is cd'd into it.
+          dataset_dir="$GITHUB_WORKSPACE/ds003838"
+          output_dir="$GITHUB_WORKSPACE/amica-private-output"
+          remaining=0
+          cleanup_failed=0
+
+          if [[ -d "$dataset_dir" && -x "$GITHUB_WORKSPACE/venv/bin/datalad" ]]; then
+            # Run outside the dataset. DataLad may uninstall/remove the local
+            # dataset after dropping its annex content; check for that first.
             "$GITHUB_WORKSPACE/venv/bin/datalad" drop \
-              --dataset "$GITHUB_WORKSPACE/ds003838" \
+              --dataset "$dataset_dir" \
               --what all --reckless availability || true
-            remaining="$(git -C "$GITHUB_WORKSPACE/ds003838" annex find --in=here | wc -l | tr -d ' ')"
+          fi
+
+          if [[ -d "$dataset_dir/.git" ]]; then
+            remaining="$(git -C "$dataset_dir" annex find --in=here | wc -l | tr -d ' ')"
             if [[ "$remaining" -ne 0 ]]; then
               echo "DataLad still reports $remaining local annex payload(s); applying annex drop fallback."
-              git -C "$GITHUB_WORKSPACE/ds003838" annex drop --all --force || true
-              remaining="$(git -C "$GITHUB_WORKSPACE/ds003838" annex find --in=here | wc -l | tr -d ' ')"
+              git -C "$dataset_dir" annex drop --all --force || true
+              remaining="$(git -C "$dataset_dir" annex find --in=here | wc -l | tr -d ' ')"
             fi
-            echo "annex_payload_files_remaining_in_runner=$remaining"
-            test "$remaining" -eq 0
+          elif [[ ! -e "$dataset_dir" ]]; then
+            echo "DataLad removed/uninstalled the dataset directory after drop."
+            remaining=0
           else
-            echo "DataLad environment or dataset is absent; no fetched dataset payload exists."
+            echo "::error::Dataset directory remains but no Git metadata is available to verify annex cleanup."
+            cleanup_failed=1
           fi
-          rm -f "$GITHUB_WORKSPACE/amica-private-output/amica_input.fdt"
+
+          echo "annex_payload_files_remaining_in_runner=$remaining"
+          if [[ "$remaining" -ne 0 ]]; then
+            echo "::error::Annex payload remains after cleanup fallback."
+            cleanup_failed=1
+          fi
+
+          # Remove the entire local dataset clone and all AMICA intermediates
+          # (including the input .fdt and fitted binary matrices) after the
+          # allowlisted review files have been committed to the private repo.
+          rm -rf "$dataset_dir" "$output_dir"
+          test ! -e "$dataset_dir"
+          test ! -e "$output_dir"
+          echo "runner_dataset_directory_removed=true"
+          echo "runner_amica_intermediate_directory_removed=true"
+
+          if [[ "$cleanup_failed" -ne 0 ]]; then
+            exit 1
+          fi
