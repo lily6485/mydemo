@@ -3,8 +3,8 @@ from scripts.patch_amica_checkpoint_support import patch_header, replace_once
 
 def test_checkpoint_header_adds_iteration_state():
     source = (
-        "integer :: numdecs = 0, maxdecs = 5, numrestarts = 0, maxrestarts = 3, restartiter = 10, histstep = 10\\n"
-        "integer :: numincs = 0, maxincs = 5\\n"
+        "integer :: numdecs = 0, maxdecs = 5, numrestarts = 0, maxrestarts = 3, restartiter = 10, histstep = 10\n"
+        "integer :: numincs = 0, maxincs = 5\n"
     )
     result = patch_header(source)
     assert "resume_iter = 0" in result
