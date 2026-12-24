@@ -22,7 +22,7 @@ jobs:
     env:
       AMICA_COMMIT: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
       AMICA_BINARY: ${{ github.workspace }}/amica-src/amica17nsg
-      WORK_DIR: ${{ runner.temp }}/amica-warmstart-smoke
+      WORK_DIR: ${{ github.workspace }}/../../_temp/amica-warmstart-smoke
     steps:
       - name: Check out public execution repository
         uses: actions/checkout@v4
