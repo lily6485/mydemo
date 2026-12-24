@@ -70,7 +70,7 @@ jobs:
           git config --global user.email "research-bot@example.invalid"
           sudo ldconfig
       - name: Test public AMICA stage runner before EEG access
-        run: python -m pytest -q tests/test_amica_binary_stage.py
+        run: python -m pytest -q tests/test_amica_binary_stage.py tests/test_prepare_fullrecording_amica_input.py
       - name: Verify pinned AMICA binary
         run: |
           set -euo pipefail
