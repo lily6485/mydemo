@@ -433,8 +433,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     log_path = outdir / "amica_run.log"
     with log_path.open("w", encoding="utf-8") as log:
         proc = subprocess.run(
-            [str(binary), str(param)], cwd=outdir, env=env,
-            stdout=log, stderr=subprocess.STDOUT, check=False,
+            ["mpirun", "--bind-to", "none", "-np", "1", str(binary), str(param)],
+            cwd=outdir, env=env, stdout=log, stderr=subprocess.STDOUT, check=False,
         )
     if proc.returncode:
         raise RuntimeError(f"Patched AMICA binary exited {proc.returncode}; inspect {log_path}")
