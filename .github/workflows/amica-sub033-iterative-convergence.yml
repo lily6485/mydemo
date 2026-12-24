@@ -5,11 +5,12 @@ on:
       - amica/sub033-iterative-convergence
     paths:
       - runs/sub033-amica-request.json
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: sub033-amica-convergence-public-runner
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   amica:
     runs-on: ubuntu-latest
@@ -50,34 +51,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11.18"
-      - name: Install pinned dependencies and AMICA runtime
+      - name: Install pinned dependencies and AMICA build toolchain
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y git-annex=10.20251029-1ubuntu1 gpg-agent wget
-          wget -qO- https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB | gpg --dearmor | sudo tee /usr/share/keyrings/oneapi-archive-keyring.gpg >/dev/null
-          echo "deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main" | sudo tee /etc/apt/sources.list.d/oneAPI.list >/dev/null
-          sudo apt-get update -qq
-          sudo apt-get install -y intel-oneapi-runtime-mpi intel-oneapi-runtime-openmp
-          mpi="$(dirname "$(find -L /opt/intel/oneapi -name libmpi.so.12 -print -quit)")"
-          mpifort="$(dirname "$(find -L /opt/intel/oneapi -name libmpifort.so.12 -print -quit)")"
-          omp="$(dirname "$(find -L /opt/intel/oneapi -name libiomp5.so -print -quit)")"
-          echo "LD_LIBRARY_PATH=$mpi:$mpifort:$omp:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+          sudo apt-get install -y git-annex=10.20251029-1ubuntu1 gpg-agent gfortran libopenblas-dev libopenmpi-dev openmpi-bin
           python -m pip install --upgrade pip==26.3.1
           python -m pip install datalad==1.8.0 numpy==2.4.6 scipy==1.17.1 mne==1.13.2 pymatreader==1.3.2 pytest==8.4.2
           python -m pip check
           git config --global user.name "Public-runner AMICA"
           git config --global user.email "research-bot@example.invalid"
           sudo ldconfig
-      - name: Test public AMICA stage runner before EEG access
-        run: python -m pytest -q tests/test_amica_binary_stage.py tests/test_prepare_fullrecording_amica_input.py
-      - name: Verify pinned AMICA binary
+      - name: Test public AMICA source and exact-state runner before EEG access
+        run: |
+          set -euo pipefail
+          command -v mpifort
+          python scripts/run_amica_optimizer_checkpoint_stage.py --help
+          python -m pytest -q tests/test_amica_binary_stage.py tests/test_prepare_fullrecording_amica_input.py tests/test_amica_optimizer_checkpoint_stage.py tests/test_amica_component_review_bundle.py tests/test_apply_reviewed_amica_components.py
+      - name: Verify pinned AMICA source and compiler toolchain
         run: |
           set -euo pipefail
           test "$(git -C amica-src rev-parse HEAD)" = "$AMICA_COMMIT"
-          chmod +x amica-src/amica17nsg
-          ldd amica-src/amica17nsg | tee "$RUNNER_TEMP/amica-ldd.txt"
-          ! grep -q "not found" "$RUNNER_TEMP/amica-ldd.txt"
+          test -s amica-src/amica17.f90
+          test -s amica-src/amica17_header.f90
+          command -v mpifort
+          mpifort --version | head -n 3
+          ldconfig -p | grep -q libopenblas
           test "$(nproc)" -ge 4
       - name: Fetch pinned complete sub-033 recording
         run: |
@@ -102,41 +101,82 @@ jobs:
           print("FULL_RECORDING_PREPROCESSING_VALIDATED=true")
           print("AMICA_INPUT_SHA256="+d["amica_input_sha256"])
           PY
-      - name: Create runtime manifest and run a 400-iteration stage
+      - name: Run exact-state AMICA optimizer checkpoint stage
         run: |
           set -euo pipefail
           mkdir -p "$RUN_DIR"
-          python - amica-src/amica17nsg "$RUN_DIR/runtime.json" "$AMICA_COMMIT" <<'PY'
-          import hashlib,json,pathlib,sys
-          p=pathlib.Path(sys.argv[1]); o=pathlib.Path(sys.argv[2])
-          o.write_text(json.dumps({"upstream_commit":sys.argv[3],"model_or_estimator_changed":False,"declared_settings_changed":False,"files":[{"path":p.name,"bytes":p.stat().st_size,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()}]},indent=2))
-          PY
-          args=(--fdt "$PREP_DIR/amica_preprocessed_input.fdt" --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" --binary "$GITHUB_WORKSPACE/amica-src/amica17nsg" --runtime-manifest "$RUN_DIR/runtime.json" --output-dir "$RUN_DIR/stage" --threads 4 --max-iter 400)
-          if [[ -s previous-checkpoint/amica_checkpoint/amica_stage_summary.json ]]; then
+          args=(
+            --upstream-source-dir "$GITHUB_WORKSPACE/amica-src"
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt"
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json"
+            --output-dir "$RUN_DIR/stage"
+            --threads 4
+            --stage-iterations 400
+            --total-iteration-cap 100000
+          )
+          if [[ -s previous-checkpoint/amica_checkpoint/checkpoint_state.txt && -s previous-checkpoint/amica_checkpoint/checkpoint_rng_state.txt ]]; then
             args+=(--indir "$GITHUB_WORKSPACE/previous-checkpoint/amica_checkpoint")
-            echo "WARM_START_SOURCE=private-checkpoints/sub033-amica-latest"
+            echo "OPTIMIZER_STATE_RESUME_SOURCE=private-checkpoints/sub033-amica-latest"
+          elif [[ -s previous-checkpoint/amica_checkpoint/amica_stage_summary.json ]]; then
+            echo "LEGACY_PARAMETER_ONLY_CHECKPOINT_IGNORED=true"
+            echo "OPTIMIZER_STATE_RESUME_SOURCE=fresh_initialization"
           else
-            echo "WARM_START_SOURCE=fresh_initialization"
+            echo "OPTIMIZER_STATE_RESUME_SOURCE=fresh_initialization"
           fi
-          python scripts/run_amica_binary_stage.py "${args[@]}"
+          python scripts/run_amica_optimizer_checkpoint_stage.py "${args[@]}"
           python - "$RUN_DIR/stage/amica_stage_summary.json" <<'PY'
           import json,pathlib,sys
           d=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert d["optimizer_checkpoint_mode"] == "exact_state_v1"
+          assert d["total_iteration_cap"] == 100000
           print("CONVERGENCE_CRITERIA_MET="+str(d["convergence_criteria_met"]).lower())
           print("STOP_REASON="+d["stop_reason"])
+          print("STAGE_ITERATIONS="+str(d["stage_iterations_completed"]))
           print("CUMULATIVE_STAGE_ITERATIONS="+str(d["cumulative_stage_iteration_count"]))
+          print("OPTIMIZER_STATE_RESTORED="+str(d["optimizer_state_restored"]).lower())
+          print("OPTIMIZER_ITERATION_START="+str(d["optimizer_iteration_start"]))
+          print("OPTIMIZER_ITERATION_END="+str(d["optimizer_iteration_end"]))
+          print("RANDOM_SEED="+str(d["random_seed"]))
           PY
+      - name: Build human-only component review bundle only after explicit convergence
+        shell: bash
+        run: |
+          set -euo pipefail
+          converged="$(python - "$RUN_DIR/stage/amica_stage_summary.json" <<'PY'
+          import json, pathlib, sys
+          print("true" if json.loads(pathlib.Path(sys.argv[1]).read_text())["convergence_criteria_met"] else "false")
+          PY
+          )"
+          if [[ "$converged" != "true" ]]; then
+            echo "COMPONENT_REVIEW_BUNDLE_SKIPPED=AMICA_NOT_CONVERGED"
+            exit 0
+          fi
+          python scripts/build_amica_component_review_bundle.py \
+            --participant-id sub-033 \
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --channels-tsv "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_channels.tsv" \
+            --set-file "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.set" \
+            --amica-dir "$RUN_DIR/stage" \
+            --summary-json "$RUN_DIR/stage/amica_stage_summary.json" \
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --output-dir "$RUN_DIR/component-review"
+          echo "COMPONENT_REVIEW_BUNDLE_READY=true"
+
       - name: Build private-only derived transfer
         run: |
           set -euo pipefail
           mkdir -p "$RUN_DIR/private-transfer"
-          cp "$RUN_DIR/runtime.json" "$RUN_DIR/private-transfer/amica-runtime-manifest.json"
+          cp "$RUN_DIR/stage/runtime_manifest.json" "$RUN_DIR/private-transfer/"
           cp "$PREP_DIR/amica_preprocessing_metadata.json" "$RUN_DIR/private-transfer/"
-          for n in A W S mean c gm alpha mu sbeta rho LL input.param amica_run.log amica_stage_summary.json sha256_manifest.json; do cp "$RUN_DIR/stage/$n" "$RUN_DIR/private-transfer/$n"; done
+          for n in A W S mean c gm alpha mu sbeta rho LL comp_list checkpoint_state.txt checkpoint_rng_state.txt input.param amica_run.log amica_stage_summary.json sha256_manifest.json; do cp "$RUN_DIR/stage/$n" "$RUN_DIR/private-transfer/$n"; done
+          if [[ -d "$RUN_DIR/component-review" ]]; then
+            mkdir -p "$RUN_DIR/private-transfer/component-review"
+            cp "$RUN_DIR/component-review/"* "$RUN_DIR/private-transfer/component-review/"
+          fi
           python - "$RUN_DIR/private-transfer" <<'PY'
           import hashlib,json,os,pathlib,sys
           p=pathlib.Path(sys.argv[1]); s=json.loads((p/"amica_stage_summary.json").read_text())
-          prov={"execution_repository":"lily6485/mydemo","workflow_run_id":int(os.environ["GITHUB_RUN_ID"]),"workflow_commit":os.environ["GITHUB_SHA"],"dataset_git_commit":s["dataset_git_commit"],"upstream_amica_commit":s["upstream_amica_commit"],"participant_id":s["participant_id"],"full_recording":True,"amica_input_sha256":s["amica_input_sha256"],"stage_index":s["stage_index"],"stage_iterations_completed":s["stage_iterations_completed"],"cumulative_stage_iteration_count":s["cumulative_stage_iteration_count"],"warm_started_from_previous_stage":s["warm_started_from_previous_stage"],"optimizer_state_restored":False,"warm_start_parameters_loaded":s["warm_start_parameters_loaded"],"stop_reason":s["stop_reason"],"convergence_criteria_met":s["convergence_criteria_met"],"raw_eeg_transferred":False,"prepared_fdt_transferred":False,"amica_model_arrays":"private-only warm-start checkpoint","component_adjudication_complete":False,"residual_epoch_review_complete":False,"eeg_connectivity_computed":False,"held_out_network_prediction_computed":False,"passive_negative_control_computed":False,"confirmatory_model_ready":False}
+          prov={"execution_repository":"lily6485/mydemo","workflow_run_id":int(os.environ["GITHUB_RUN_ID"]),"workflow_commit":os.environ["GITHUB_SHA"],"dataset_git_commit":s["dataset_git_commit"],"upstream_amica_commit":s["upstream_amica_commit"],"participant_id":s["participant_id"],"full_recording":True,"amica_input_sha256":s["amica_input_sha256"],"stage_index":s["stage_index"],"stage_iterations_completed":s["stage_iterations_completed"],"cumulative_stage_iteration_count":s["cumulative_stage_iteration_count"],"optimizer_checkpoint_mode":s["optimizer_checkpoint_mode"],"optimizer_state_restored":s["optimizer_state_restored"],"parameter_warm_start_only":s["parameter_warm_start_only"],"random_seed":s["random_seed"],"total_iteration_cap":s["total_iteration_cap"],"optimizer_iteration_start":s["optimizer_iteration_start"],"optimizer_iteration_end":s["optimizer_iteration_end"],"checkpoint_state_sha256":s["checkpoint_state_sha256"],"checkpoint_rng_state_sha256":s["checkpoint_rng_state_sha256"],"stop_reason":s["stop_reason"],"convergence_criteria_met":s["convergence_criteria_met"],"raw_eeg_transferred":False,"prepared_fdt_transferred":False,"amica_model_arrays":"private-only exact optimizer-state checkpoint","component_review_bundle_ready":(p/"component-review"/"component_review.pdf").is_file(),"component_adjudication_complete":False,"residual_epoch_review_complete":False,"eeg_connectivity_computed":False,"held_out_network_prediction_computed":False,"passive_negative_control_computed":False,"confirmatory_model_ready":False}
           (p/"run_provenance.json").write_text(json.dumps(prov,indent=2)+"\n")
           files=[]
           for f in sorted(p.iterdir()):
@@ -162,7 +202,7 @@ jobs:
           git -C previous-checkpoint config user.name "Public-runner AMICA checkpoint"
           git -C previous-checkpoint config user.email "research-bot@example.invalid"
           mkdir -p previous-checkpoint/amica_checkpoint
-          cp "$RUN_DIR/stage/"{A,W,S,mean,c,gm,alpha,mu,sbeta,rho,LL,amica_stage_summary.json,sha256_manifest.json,input.param} previous-checkpoint/amica_checkpoint/
+          cp "$RUN_DIR/stage/"{A,W,S,mean,c,gm,alpha,mu,sbeta,rho,LL,comp_list,checkpoint_state.txt,checkpoint_rng_state.txt,amica_stage_summary.json,sha256_manifest.json,input.param,runtime_manifest.json} previous-checkpoint/amica_checkpoint/
           git -C previous-checkpoint add -f amica_checkpoint
           git -C previous-checkpoint commit -m "Advance private AMICA checkpoint to run $GITHUB_RUN_ID"
           git -C previous-checkpoint push origin "HEAD:refs/heads/$PRIVATE_CHECKPOINT_BRANCH"
