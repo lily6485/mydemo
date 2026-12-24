@@ -1,0 +1,17 @@
+name: Public hosted runner trigger smoke
+on:
+  push:
+    branches:
+      - amica/sub033-iterative-convergence
+    paths:
+      - runs/sub033-amica-request.json
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm workflow execution
+        run: |
+          echo "PUBLIC_RUNNER_TRIGGER_OK=true"
+          echo "RUN_ID=$GITHUB_RUN_ID"
