@@ -1,0 +1,469 @@
+name: Official AMICA sub-033 feasibility diagnostic (private outputs only)
+
+on:
+  push:
+    branches:
+      - pilot/sub033-public-runner
+    paths:
+      - .github/workflows/amica-sub033-diagnostic.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: official-amica-sub033-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  amica-sub033:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout runner project
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned upstream AMICA source and Linux binary
+        uses: actions/checkout@v4
+        with:
+          repository: sccn/amica
+          ref: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+          path: amica-src
+
+      - name: Verify the upstream AMICA binary before fetching EEG
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f amica-src/amica17nsg
+          chmod +x amica-src/amica17nsg
+          git -C amica-src rev-parse HEAD | tee amica-source-commit.txt
+          file amica-src/amica17nsg | tee amica-binary-file.txt
+          (ldd amica-src/amica17nsg || true) | tee amica-binary-ldd.txt
+          if grep -q "not found" amica-binary-ldd.txt; then
+            echo "::error::Pinned upstream AMICA binary has unresolved shared-library dependencies."
+            exit 1
+          fi
+
+      - name: Verify private repository write credential before data access
+        shell: bash
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${PRIVATE_REPO_TOKEN:-}" ]]; then
+            echo "::error::Missing mydemo Actions secret PRIVATE_REPO_TOKEN."
+            exit 1
+          fi
+          python - <<'PY'
+          import json, os, urllib.request, urllib.error
+          token = os.environ["PRIVATE_REPO_TOKEN"]
+          request = urllib.request.Request(
+              "https://api.github.com/repos/lily6485/cogsci2027-network-stability-13",
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              },
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  data = json.load(response)
+          except urllib.error.HTTPError as error:
+              raise SystemExit(f"Private repository authorization check failed (HTTP {error.code}).")
+          if (data.get("permissions") or {}).get("push") is not True:
+              raise SystemExit("Private repository token does not report push permission.")
+          print("Private destination authorization passed.")
+          PY
+
+      - name: Checkout private results destination
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: main
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private-repo
+          persist-credentials: true
+
+      - name: Set up Python and DataLad dependencies
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Install pinned extraction environment and git-annex
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y git-annex=10.20251029-1ubuntu1
+          python -m venv --without-pip venv
+          ./venv/bin/python -m ensurepip --upgrade
+          ./venv/bin/python -m pip install --upgrade pip==26.3.1
+          ./venv/bin/python -m pip install datalad==1.8.0
+          ./venv/bin/python -m pip install numpy==2.4.6 scipy==1.17.1 mne==1.13.2 pymatreader==1.3.2 pandas==3.1.2 matplotlib==3.11.2
+          ./venv/bin/python -m pip check
+          ./venv/bin/python -m pip freeze --all | tee amica-pip-freeze.txt
+          ./venv/bin/python -m datalad --version
+          echo "$GITHUB_WORKSPACE/venv/bin" >> "$GITHUB_PATH"
+          git config --global user.name "CogSci official AMICA feasibility"
+          git config --global user.email "research-bot@example.invalid"
+
+      - name: Pin OpenNeuro ds003838 and fetch only sub-033 task EEG
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./venv/bin/datalad clone https://github.com/OpenNeuroDatasets/ds003838.git ds003838
+          cd ds003838
+          git checkout 1.0.6
+          test "$(git describe --tags --exact-match)" = "1.0.6"
+          test "$(git rev-parse HEAD)" = "2b2929557878cbd1278c7ef5281f6f875b74152a"
+          ./../venv/bin/datalad get sub-033/eeg/sub-033_task-memory_eeg.set
+          test -f sub-033/eeg/sub-033_task-memory_eeg.set
+          echo "DATASET_COMMIT=$(git rev-parse HEAD)"
+          echo "Fetched sub-033 memory EEG through DataLad."
+
+      - name: Prepare source-filtered average-reference segment and run official AMICA
+        shell: bash
+        env:
+          AMICA_BINARY: ${{ github.workspace }}/amica-src/amica17nsg
+          DATASET_ROOT: ${{ github.workspace }}/ds003838
+          OUTPUT_DIR: ${{ github.workspace }}/amica-private-output
+        run: |
+          set -euo pipefail
+          ./venv/bin/python - <<'PY'
+          from __future__ import annotations
+          import hashlib, json, os, subprocess, time
+          from pathlib import Path
+          import numpy as np
+          import mne
+          from scipy.signal import welch
+          from scipy.stats import kurtosis
+
+          dataset = Path(os.environ["DATASET_ROOT"])
+          output = Path(os.environ["OUTPUT_DIR"])
+          output.mkdir(parents=True, exist_ok=True)
+          set_file = dataset / "sub-033/eeg/sub-033_task-memory_eeg.set"
+          raw = mne.io.read_raw_eeglab(set_file, preload=False, verbose="ERROR")
+          raw.pick("eeg")
+          sfreq = float(raw.info["sfreq"])
+          channel_names = list(raw.ch_names)
+          if len(channel_names) != 63:
+              raise SystemExit(f"Expected 63 EEG channels from the pinned BIDS recording, found {len(channel_names)}")
+          start_seconds, duration_seconds, padding_seconds = 240.0, 120.0, 10.0
+          if raw.times[-1] < start_seconds + duration_seconds + padding_seconds:
+              raise SystemExit("The selected AMICA feasibility window exceeds the recording duration.")
+          padded = raw.copy().crop(
+              tmin=start_seconds - padding_seconds,
+              tmax=start_seconds + duration_seconds + padding_seconds,
+          )
+          padded.load_data()
+          padded.filter(1.0, 45.0, picks="eeg", verbose="ERROR")
+          padded.set_eeg_reference(ref_channels="average", projection=False, verbose="ERROR")
+          first = int(round(padding_seconds * sfreq))
+          count = int(round(duration_seconds * sfreq))
+          data = padded.get_data(picks="eeg", start=first, stop=first + count)
+          if data.shape != (63, count) or not np.isfinite(data).all():
+              raise SystemExit(f"Unexpected or non-finite AMICA input shape: {data.shape}")
+          # Average reference on 63 EEG channels yields a rank-62 model; keep
+          # that explicit PCA dimension, as in the earlier private benchmark.
+          pcakeep = 62
+          data_mean = data.mean(axis=1, keepdims=True)
+          centered = data - data_mean
+          cov = centered @ centered.T / centered.shape[1]
+          eig = np.linalg.eigvalsh(cov)
+          numeric_rank = int(np.sum(eig > max(float(eig[-1]), 1e-30) * 1e-10))
+          input_path = output / "amica_input.fdt"
+          np.asarray(data, dtype="<f4").ravel(order="F").tofile(input_path)
+          input_sha256 = hashlib.sha256(input_path.read_bytes()).hexdigest()
+
+          fit_dir = output / "amica_fit"
+          fit_dir.mkdir(exist_ok=True)
+          # Parameters below are the pinned sccn/amica runamica17_nsg.m
+          # wrapper defaults. The source paper does not disclose these
+          # numerical AMICA settings; this is a labelled feasibility run.
+          params = {
+              "files": str(input_path),
+              "outdir": str(fit_dir) + "/",
+              "block_size": 128, "do_opt_block": 0, "blk_min": 16,
+              "blk_step": 16, "blk_max": 128, "num_models": 1,
+              "max_threads": 4, "use_min_dll": 1, "min_dll": 1e-10,
+              "use_grad_norm": 1, "min_grad_norm": 1e-7,
+              "num_mix_comps": 3, "pdftype": 0, "max_iter": 2500,
+              "num_samples": 1, "data_dim": 63, "field_dim": count,
+              "field_blocksize": 1, "do_history": 0, "histstep": 10,
+              "lrate": 0.01, "minlrate": 1e-8, "mineig": 1e-9,
+              "lratefact": 0.5, "rholrate": 0.05, "rho0": 1.5,
+              "minrho": 1.0, "maxrho": 2.0, "rholratefact": 0.5,
+              "do_newton": 1, "newt_start": 50, "newt_ramp": 10,
+              "newtrate": 1.0, "do_reject": 0, "numrej": 10,
+              "rejsig": 3.0, "rejstart": 1, "rejint": 3,
+              "writestep": 1000, "write_nd": 0, "write_LLt": 1,
+              "decwindow": 1, "max_decs": 3, "fix_init": 0,
+              "update_A": 1, "update_c": 1, "update_gm": 1,
+              "update_alpha": 1, "update_mu": 1, "update_beta": 1,
+              "invsigmax": 100.0, "invsigmin": 1e-8, "do_rho": 1,
+              "load_rej": 0, "load_W": 0, "load_c": 0, "load_gm": 0,
+              "load_alpha": 0, "load_mu": 0, "load_beta": 0,
+              "load_rho": 0, "load_comp_list": 0, "do_mean": 1,
+              "do_sphere": 1, "doPCA": 1, "pcakeep": pcakeep,
+              "pcadb": 30.0, "byte_size": 4, "doscaling": 1,
+              "scalestep": 1,
+          }
+          param_path = output / "amica_input_parameters.txt"
+          param_path.write_text("\n".join(f"{k} {v}" for k, v in params.items()) + "\n")
+          preparation = {
+              "participant_id": "sub-033",
+              "dataset_snapshot": "1.0.6",
+              "dataset_git_commit": "2b2929557878cbd1278c7ef5281f6f875b74152a",
+              "upstream_amica_repository": "sccn/amica",
+              "upstream_amica_commit": "2b364cd4a995c057a06409de55f0b8ada8a0f1d8",
+              "upstream_binary": "amica17nsg",
+              "analysis_window_start_seconds": start_seconds,
+              "analysis_window_duration_seconds": duration_seconds,
+              "filter_padding_seconds_each_side": padding_seconds,
+              "sampling_rate_hz": sfreq,
+              "data_units_from_mne": "volts",
+              "filter_hz": [1.0, 45.0],
+              "reference": "average EEG reference",
+              "n_channels": len(channel_names),
+              "channel_names": channel_names,
+              "numeric_rank_estimate": numeric_rank,
+              "pcakeep": pcakeep,
+              "n_samples": int(count),
+              "input_float32_fortran_order_sha256": input_sha256,
+              "source_article_does_not_report_amica_numeric_settings": True,
+              "purpose": "single-participant two-minute official-AMICA implementation feasibility diagnostic only",
+              "not_applied_to_connectivity": True,
+              "confirmatory_model_ready": False,
+          }
+          (output / "amica_input_metadata.json").write_text(json.dumps(preparation, indent=2) + "\n")
+
+          binary = Path(os.environ["AMICA_BINARY"])
+          log_path = output / "amica_run.log"
+          env = os.environ.copy()
+          env.update({"OMP_NUM_THREADS": "4", "OMP_DYNAMIC": "FALSE", "MKL_NUM_THREADS": "1"})
+          started = time.perf_counter()
+          timed_out = False
+          with log_path.open("w") as log:
+              try:
+                  result = subprocess.run(
+                      [str(binary), str(fit_dir / "input.param")],
+                      stdout=log, stderr=subprocess.STDOUT, cwd=output,
+                      env=env, timeout=2700, check=False,
+                  )
+                  exit_code = int(result.returncode)
+              except subprocess.TimeoutExpired:
+                  timed_out, exit_code = True, None
+          elapsed = time.perf_counter() - started
+          # The AMICA binary may return a partial fit on max_iter. Never infer
+          # convergence merely from the presence of matrices.
+          summary = {
+              "participant_id": "sub-033",
+              "upstream_amica_commit": preparation["upstream_amica_commit"],
+              "binary": "amica17nsg",
+              "fit_window_seconds": [start_seconds, start_seconds + duration_seconds],
+              "fit_window_duration_seconds": duration_seconds,
+              "n_channels": len(channel_names),
+              "pcakeep": pcakeep,
+              "max_iter": params["max_iter"],
+              "max_threads": params["max_threads"],
+              "elapsed_seconds": elapsed,
+              "timed_out": timed_out,
+              "binary_exit_code": exit_code,
+              "convergence_status": "not_yet_determined",
+              "convergence_criteria_met": None,
+              "fit_usable": False,
+              "confirmatory_model_ready": False,
+              "not_applied_to_connectivity": True,
+          }
+
+          try:
+              w_raw = np.fromfile(fit_dir / "W", dtype=np.float64)
+              s_raw = np.fromfile(fit_dir / "S", dtype=np.float64)
+              mean = np.fromfile(fit_dir / "mean", dtype=np.float64)
+              ll_path = fit_dir / "LL"
+              ll = np.fromfile(ll_path, dtype=np.float64) if ll_path.exists() else np.array([])
+              if w_raw.size != pcakeep * pcakeep:
+                  raise ValueError(f"W contains {w_raw.size} values; expected {pcakeep * pcakeep}")
+              if mean.size != len(channel_names):
+                  raise ValueError(f"mean contains {mean.size} values; expected {len(channel_names)}")
+              if s_raw.size == len(channel_names) ** 2:
+                  sphering = s_raw.reshape((len(channel_names), len(channel_names)), order="F")
+              elif s_raw.size == pcakeep * len(channel_names):
+                  sphering = s_raw.reshape((pcakeep, len(channel_names)), order="F")
+              else:
+                  raise ValueError(f"S contains {s_raw.size} values; cannot infer sphering dimensions")
+              unmixing = w_raw.reshape((pcakeep, pcakeep), order="F")
+              mixing = np.linalg.pinv(unmixing @ sphering[:pcakeep, :])
+              norms = np.linalg.norm(mixing, axis=0)
+              if not np.isfinite(mixing).all() or np.any(norms <= 0):
+                  raise ValueError("Non-finite or degenerate component maps")
+              mixing = mixing / norms
+              np.savetxt(
+                  output / "amica_component_maps.csv",
+                  np.column_stack([np.arange(1, pcakeep + 1), mixing.T]),
+                  delimiter=",",
+                  header="component_id," + ",".join(channel_names),
+                  comments="",
+              )
+              sources = unmixing @ (sphering[:pcakeep, :] @ (data - mean[:, None]))
+              freqs, psd = welch(
+                  sources, fs=sfreq, nperseg=min(4096, sources.shape[1]),
+                  noverlap=min(2048, sources.shape[1] // 2),
+                  axis=-1, average="median",
+              )
+              keep = (freqs >= 1.0) & (freqs <= 45.0)
+              psd_table = np.column_stack([freqs[keep], psd[:, keep].T])
+              np.savetxt(
+                  output / "amica_component_spectra.csv",
+                  psd_table, delimiter=",",
+                  header="frequency_hz," + ",".join(f"component_{i+1:02d}" for i in range(pcakeep)),
+                  comments="",
+              )
+              fractions = (np.max(np.abs(mixing), axis=0) ** 2) / np.sum(mixing ** 2, axis=0)
+              peaks = np.argmax(np.abs(mixing), axis=0)
+              metrics = np.column_stack([
+                  np.arange(1, pcakeep + 1),
+                  np.var(sources, axis=1),
+                  kurtosis(sources, axis=1, fisher=True, bias=False),
+                  peaks + 1,
+                  fractions,
+              ])
+              np.savetxt(
+                  output / "amica_component_metrics.csv", metrics, delimiter=",",
+                  header="component_id,activation_variance,activation_excess_kurtosis,peak_channel_index,peak_channel_energy_fraction",
+                  comments="",
+              )
+              summary.update({
+                  "fit_usable": True,
+                  "component_maps_shape": list(mixing.shape),
+                  "component_maps_finite": bool(np.isfinite(mixing).all()),
+                  "component_spectra_shape": list(psd[:, keep].shape),
+                  "component_spectra_finite": bool(np.isfinite(psd[:, keep]).all()),
+                  "iterations_reported_in_LL_file": int(ll.size),
+                  "final_log_likelihood": float(ll[-1]) if ll.size and np.isfinite(ll[-1]) else None,
+                  "convergence_status": "matrix outputs finite; explicit stopping criterion not established from this diagnostic parser",
+                  "convergence_criteria_met": None,
+              })
+          except Exception as exc:
+              summary["output_parse_error"] = f"{type(exc).__name__}: {exc}"
+              summary["fit_usable"] = False
+
+          (output / "amica_fit_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+          input_path.unlink(missing_ok=True)
+          padded.close()
+          raw.close()
+          print(json.dumps(summary, indent=2))
+          PY
+
+      - name: Transfer the allowlisted AMICA diagnostic to the private repository
+        shell: bash
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          source_dir="$GITHUB_WORKSPACE/amica-private-output"
+          dest_dir="$GITHUB_WORKSPACE/private-repo/results/preprocessing/amica-pilot/sub-033/run-$GITHUB_RUN_ID"
+          mkdir -p "$dest_dir"
+          ./venv/bin/python - "$source_dir" "$dest_dir" <<'PY'
+          import hashlib, json, shutil, sys
+          from pathlib import Path
+          source, dest = Path(sys.argv[1]), Path(sys.argv[2])
+          required = {
+              "amica_input_metadata.json", "amica_fit_summary.json",
+              "amica_input_parameters.txt", "amica_run.log",
+          }
+          optional = {
+              "amica_component_maps.csv", "amica_component_spectra.csv",
+              "amica_component_metrics.csv",
+          }
+          actual = {p.name for p in source.iterdir() if p.is_file()}
+          if not required.issubset(actual) or not actual.issubset(required | optional):
+              raise SystemExit(f"AMICA output allowlist mismatch: actual={sorted(actual)}")
+          prep = json.loads((source / "amica_input_metadata.json").read_text())
+          fit = json.loads((source / "amica_fit_summary.json").read_text())
+          if prep["participant_id"] != "sub-033" or fit["participant_id"] != "sub-033":
+              raise SystemExit("Refusing transfer: participant identity mismatch")
+          if prep["dataset_git_commit"] != "2b2929557878cbd1278c7ef5281f6f875b74152a":
+              raise SystemExit("Refusing transfer: dataset snapshot mismatch")
+          if prep["confirmatory_model_ready"] is not False or fit["confirmatory_model_ready"] is not False:
+              raise SystemExit("Refusing transfer: confirmatory gate changed")
+          for name in sorted(actual):
+              shutil.copy2(source / name, dest / name)
+          readme = (
+              "# sub-033 official AMICA feasibility diagnostic\n\n"
+              "This is a two-minute, single-participant implementation/runtime diagnostic. "
+              "It is not a full-recording AMICA result, not a component-removal decision, "
+              "not residual-artifact adjudication, and not a confirmatory derivative.\n\n"
+              f"- Public workflow: https://github.com/lily6485/mydemo/actions/runs/{__import__('os').environ['GITHUB_RUN_ID']}\n"
+              "- Source dataset: OpenNeuro ds003838 v1.0.6\n"
+              "- Source AMICA: sccn/amica commit 2b364cd4a995c057a06409de55f0b8ada8a0f1d8\n"
+              "- Window: task memory recording 240–360 s, with 10 s filter padding each side\n"
+              "- Preprocessing before fit: 1–45 Hz and average EEG reference\n"
+              "- Connectivity outputs were not recalculated or changed.\n"
+              "- Raw EEG and AMICA input samples are not included.\n"
+              "- The source article does not state the numerical AMICA fit settings; "
+              "the pinned upstream runamica17_nsg.m defaults are recorded in "
+              "amica_input_parameters.txt.\n"
+              "- Manual ocular/single-electrode component adjudication and visual "
+              "residual-epoch review remain open.\n"
+          )
+          (dest / "README.md").write_text(readme)
+          records = []
+          for path in sorted(p for p in dest.iterdir() if p.is_file()):
+              if path.name == "private_transfer_manifest.json":
+                  continue
+              payload = path.read_bytes()
+              records.append({
+                  "path": path.name, "bytes": len(payload),
+                  "sha256": hashlib.sha256(payload).hexdigest(),
+              })
+          manifest = {
+              "public_workflow_run_id": int(__import__("os").environ["GITHUB_RUN_ID"]),
+              "public_workflow_commit": __import__("os").environ["GITHUB_SHA"],
+              "purpose": "private preservation of a single-participant AMICA feasibility diagnostic",
+              "dataset_git_commit": prep["dataset_git_commit"],
+              "upstream_amica_commit": prep["upstream_amica_commit"],
+              "processed_participant_ids": ["sub-033"],
+              "raw_eeg_included": False,
+              "amica_input_samples_included": False,
+              "connectivity_outputs_modified": False,
+              "confirmatory_model_ready": False,
+              "files": records,
+          }
+          (dest / "private_transfer_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          print(json.dumps({
+              "private_file_count": len(records) + 1,
+              "fit_usable": fit["fit_usable"],
+              "convergence_status": fit["convergence_status"],
+              "raw_eeg_included": False,
+          }, indent=2))
+          PY
+
+          git -C "$GITHUB_WORKSPACE/private-repo" config user.name "CogSci AMICA diagnostic transfer"
+          git -C "$GITHUB_WORKSPACE/private-repo" config user.email "research-bot@example.invalid"
+          result_branch="results/sub033-official-amica-$GITHUB_RUN_ID"
+          git -C "$GITHUB_WORKSPACE/private-repo" switch -c "$result_branch"
+          git -C "$GITHUB_WORKSPACE/private-repo" add -f "results/preprocessing/amica-pilot/sub-033/run-$GITHUB_RUN_ID"
+          git -C "$GITHUB_WORKSPACE/private-repo" commit -m "Add sub-033 official AMICA feasibility diagnostic"
+          result_commit="$(git -C "$GITHUB_WORKSPACE/private-repo" rev-parse HEAD)"
+          git -C "$GITHUB_WORKSPACE/private-repo" push origin "HEAD:refs/heads/$result_branch"
+          remote_commit="$(git -C "$GITHUB_WORKSPACE/private-repo" ls-remote --heads origin "refs/heads/$result_branch" | awk '{print $1}')"
+          test "$remote_commit" = "$result_commit"
+          echo "PRIVATE_RESULT_BRANCH=$result_branch"
+          echo "PRIVATE_RESULT_COMMIT=$result_commit"
+          echo "PRIVATE_RESULT_PATH=results/preprocessing/amica-pilot/sub-033/run-$GITHUB_RUN_ID"
+          echo "PRIVATE_RESULT_VERIFIED=true"
+
+      - name: Drop annex-backed raw EEG and confirm runner cleanup
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -d ds003838 ]]; then
+            cd ds003838
+            "$GITHUB_WORKSPACE/venv/bin/datalad" drop --what all --reckless availability || true
+            remaining="$(git annex find --in=here | wc -l | tr -d ' ')"
+            echo "annex_payload_files_remaining_in_runner=$remaining"
+            test "$remaining" -eq 0
+          fi
+          rm -f "$GITHUB_WORKSPACE/amica-private-output/amica_input.fdt"
