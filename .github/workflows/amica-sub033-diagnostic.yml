@@ -469,12 +469,26 @@ jobs:
               )
 
               run_log_text = log_path.read_text(errors="replace")
+              # The upstream Fortran code allocates LL(max_iter) and writes
+              # the whole array even when it exits early. Its array length is
+              # capacity, not completed-iteration count; the unused tail is 0.
+              valid_ll_indices = np.flatnonzero(np.isfinite(ll) & (ll != 0.0))
+              completed_iterations = int(valid_ll_indices[-1] + 1) if valid_ll_indices.size else 0
+              ll_completed = ll[:completed_iterations]
+              progress_matches = re.findall(
+                  r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)"
+                  r"\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)",
+                  run_log_text, flags=re.MULTILINE,
+              )
+              last_logged_progress = progress_matches[-1] if progress_matches else None
+              last_logged_update_norm = float(last_logged_progress[3]) if last_logged_progress else None
+              last_logged_iteration = int(last_logged_progress[0]) if last_logged_progress else None
               gradient_stop = "Exiting because norm of weight gradient less than" in run_log_text
               likelihood_stop = "Exiting because likelihood increasing by less than" in run_log_text
               nan_stop = "Got NaN! Exiting" in run_log_text
               min_change_after_decrease = "minimum change threshold met, exiting loop" in run_log_text
               explicit_stop = gradient_stop or likelihood_stop or nan_stop or min_change_after_decrease
-              stopped_by_max_iter = bool(ll.size >= params["max_iter"]) and not explicit_stop
+              stopped_by_max_iter = completed_iterations >= params["max_iter"] and not explicit_stop
               if gradient_stop:
                   stop_reason = "gradient_norm_threshold"
               elif likelihood_stop:
@@ -493,8 +507,13 @@ jobs:
                   stop_reason = "unknown_early_exit"
               convergence_criteria_met = bool(gradient_stop or likelihood_stop)
               final_ll_increment = (
-                  float(ll[-1] - ll[-2])
-                  if ll.size >= 2 and np.isfinite(ll[-1]) and np.isfinite(ll[-2])
+                  float(ll_completed[-1] - ll_completed[-2])
+                  if ll_completed.size >= 2 and np.isfinite(ll_completed[-1]) and np.isfinite(ll_completed[-2])
+                  else None
+              )
+              final_log_likelihood = (
+                  float(ll_completed[-1])
+                  if ll_completed.size and np.isfinite(ll_completed[-1])
                   else None
               )
               summary.update({
@@ -527,13 +546,12 @@ jobs:
                   "component_spectra_finite": bool(np.isfinite(psd[:, keep]).all()),
                   "component_metrics_finite": bool(np.isfinite(metrics).all()),
                   "component_review_template_rows": int(num_components),
-                  "iterations_reported_in_LL_file": int(ll.size),
-                  "final_log_likelihood": float(ll[-1]) if ll.size and np.isfinite(ll[-1]) else None,
+                  "ll_file_capacity": int(ll.size),
+                  "iterations_completed": completed_iterations,
+                  "last_logged_iteration": last_logged_iteration,
+                  "last_logged_update_norm": last_logged_update_norm,
+                  "final_log_likelihood": final_log_likelihood,
                   "final_log_likelihood_increment": final_ll_increment,
-                  "final_reported_update_norm": (
-                      float(re.search(r"\\bnd\\s*=\\s*([0-9.Ee+-]+)", run_log_text).group(1))
-                      if re.search(r"\\bnd\\s*=\\s*([0-9.Ee+-]+)", run_log_text) else None
-                  ),
                   "stop_reason": stop_reason,
                   "stopped_by_max_iter": stopped_by_max_iter,
                   "convergence_status": (
