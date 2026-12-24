@@ -1,4 +1,5 @@
 name: Cohort-generic AMICA preparation and stage-runner tests
+# Re-run after ordering the explicit sub094 exclusion gate before roster set checks.
 # Include frozen primary 64-participant roster validation.
 # Re-run after fixing the BIDS tab-delimiter in the human component review packet.
 # Include the convergence-gated human-only component review packet tests.
