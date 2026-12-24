@@ -22,6 +22,7 @@ jobs:
       participants: ${{ steps.roster.outputs.participants }}
       max_iter: ${{ steps.roster.outputs.max_iter }}
       threads: ${{ steps.roster.outputs.threads }}
+      pilot_disabled: ${{ steps.roster.outputs.pilot_disabled }}
     steps:
       - uses: actions/checkout@v4
       - id: roster
@@ -38,6 +39,7 @@ jobs:
               print("participants=[]")
               print("max_iter="+str(int(req.get("max_iter_per_stage",100))))
               print("threads="+str(int(req.get("threads",4))))
+              print("pilot_disabled=true")
               print("PILOT_DISABLED=true")
               raise SystemExit(0)
           if not isinstance(ids,list) or not ids or len(ids)!=len(set(ids)):
@@ -52,6 +54,7 @@ jobs:
           print("participants="+json.dumps(ids,separators=(",",":")))
           print("max_iter="+str(iters))
           print("threads="+str(threads))
+          print("pilot_disabled=false")
           print("ROSTER_VALIDATED=true")
           PY
 
@@ -80,6 +83,7 @@ jobs:
             tests/test_apply_reviewed_amica_components.py
 
   amica:
+    if: needs.matrix.outputs.pilot_disabled != 'true'
     needs: [matrix, tests]
     runs-on: ubuntu-latest
     timeout-minutes: 330
