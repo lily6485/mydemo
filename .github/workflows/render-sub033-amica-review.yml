@@ -1,0 +1,310 @@
+name: Render private sub-033 AMICA component review report
+
+on:
+  push:
+    branches:
+      - pilot/sub033-public-runner
+    paths:
+      - .github/workflows/render-sub033-amica-review.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-sub033-amica-review
+  cancel-in-progress: false
+
+jobs:
+  render-review-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout runner project
+        uses: actions/checkout@v4
+
+      - name: Checkout private AMICA candidate bundle
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: results/sub033-official-amica-51552760856
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private-repo
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Install report-only dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install numpy==2.4.6 matplotlib==3.11.2
+
+      - name: Render coordinate-verified component and spectrum review PDF
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            https://raw.githubusercontent.com/OpenNeuroDatasets/ds003838/1.0.6/sub-033/eeg/sub-033_task-memory_electrodes.tsv \
+            --output electrodes.tsv
+          curl --fail --silent --show-error --location \
+            https://raw.githubusercontent.com/OpenNeuroDatasets/ds003838/1.0.6/sub-033/eeg/sub-033_task-memory_coordsystem.json \
+            --output coordsystem.json
+
+          MPLBACKEND=Agg python - <<'PY'
+          from __future__ import annotations
+          import csv, hashlib, json, math
+          from pathlib import Path
+
+          import matplotlib
+          matplotlib.use("Agg")
+          import matplotlib.pyplot as plt
+          import numpy as np
+          from matplotlib.backends.backend_pdf import PdfPages
+          from matplotlib.patches import Circle, Ellipse, Polygon
+
+          root = Path("private-repo/results/preprocessing/amica-pilot/sub-033/run-51552760856")
+          map_path = root / "amica_component_maps.csv"
+          spectrum_path = root / "amica_component_spectra.csv"
+          metrics_path = root / "amica_component_metrics.csv"
+          summary_path = root / "amica_fit_summary.json"
+          manifest_path = root / "private_transfer_manifest.json"
+          readme_path = root / "README.md"
+          report_path = root / "amica_component_review_report.pdf"
+
+          if report_path.exists():
+              raise SystemExit("Review report already exists; refusing to overwrite the private artifact.")
+
+          summary = json.loads(summary_path.read_text())
+          manifest = json.loads(manifest_path.read_text())
+          if summary.get("participant_id") != "sub-033":
+              raise SystemExit("Unexpected participant in AMICA fit summary.")
+          if summary.get("fit_usable_for_component_review") is not True:
+              raise SystemExit("AMICA candidate component bundle is not marked reviewable.")
+          if summary.get("convergence_criteria_met") is not None or summary.get("stopped_by_max_iter") is not True:
+              raise SystemExit("Unexpected convergence state; review-report guard failed.")
+          if manifest.get("raw_eeg_included") is not False or manifest.get("amica_input_samples_included") is not False:
+              raise SystemExit("Private transfer manifest violates the no-raw-data rule.")
+          if manifest.get("confirmatory_model_ready") is not False:
+              raise SystemExit("Confirmatory lock must remain false.")
+
+          # Verify each currently manifested payload before rendering.
+          for item in manifest["files"]:
+              p = root / item["path"]
+              payload = p.read_bytes()
+              if len(payload) != item["bytes"]:
+                  raise SystemExit(f"Manifest byte-count mismatch for {item['path']}")
+              if hashlib.sha256(payload).hexdigest() != item["sha256"]:
+                  raise SystemExit(f"Manifest SHA-256 mismatch for {item['path']}")
+
+          with map_path.open(newline="") as f:
+              map_reader = csv.DictReader(f)
+              channel_names = map_reader.fieldnames[1:]
+              map_rows = list(map_reader)
+          component_ids = np.asarray([int(float(row["component_id"])) for row in map_rows], dtype=int)
+          maps = np.asarray([[float(row[ch]) for ch in channel_names] for row in map_rows], dtype=float)
+
+          with spectrum_path.open(newline="") as f:
+              spec_reader = csv.DictReader(f)
+              spectrum_fields = spec_reader.fieldnames
+              spectrum_component_names = spectrum_fields[1:]
+              spec_rows = list(spec_reader)
+          frequencies = np.asarray([float(row["frequency_hz"]) for row in spec_rows], dtype=float)
+          spectra = np.asarray([[float(row[name]) for name in spectrum_component_names] for row in spec_rows], dtype=float).T
+
+          with metrics_path.open(newline="") as f:
+              metric_rows = list(csv.DictReader(f))
+
+          with Path("electrodes.tsv").open(newline="") as f:
+              electrode_rows = list(csv.DictReader(f, delimiter="\t"))
+          electrode_names = [row["name"] for row in electrode_rows]
+          coords = np.asarray([[float(row["x"]), float(row["y"]), float(row["z"])] for row in electrode_rows], dtype=float)
+          coord_system = json.loads(Path("coordsystem.json").read_text())
+
+          if coord_system.get("EEGCoordinateSystem") != "CTF" or coord_system.get("EEGCoordinateUnits") != "mm":
+              raise SystemExit(f"Unexpected BIDS coordinate system: {coord_system}")
+          if len(channel_names) != 63 or len(electrode_names) != 63:
+              raise SystemExit("Expected 63 channel labels and 63 BIDS electrode coordinates.")
+          if channel_names != electrode_names:
+              raise SystemExit("Component-map channel order does not exactly match the pinned BIDS electrodes.tsv order.")
+          if not np.array_equal(component_ids, np.arange(1, 58)):
+              raise SystemExit("Expected component IDs 1..57 in native W-file order.")
+          if maps.shape != (57, 63) or spectra.shape != (57, 180) or len(metric_rows) != 57:
+              raise SystemExit(f"Unexpected review-bundle dimensions: maps={maps.shape}, spectra={spectra.shape}, metrics={len(metric_rows)}")
+          if not (np.isfinite(coords).all() and np.isfinite(maps).all() and np.isfinite(spectra).all()):
+              raise SystemExit("Non-finite coordinate, component-map, or spectrum values.")
+          if np.any(spectra < 0) or not np.all(np.diff(frequencies) > 0):
+              raise SystemExit("Unexpected power-spectrum values or frequency ordering.")
+
+          # CTF head coordinates: X anterior, Y left, Z superior. Plot +Y
+          # horizontally and +X vertically. This is a sensor-position scatter,
+          # not spherical interpolation and not an automated component decision.
+          sensor_xy = np.column_stack([coords[:, 1], coords[:, 0]])
+          radius = float(np.max(np.linalg.norm(sensor_xy, axis=1)) * 1.07)
+          shared_limit = float(np.max(np.abs(maps)))
+          if shared_limit <= 0 or not math.isfinite(shared_limit):
+              raise SystemExit("Invalid shared component-map color scale.")
+
+          components_per_page = 12
+          page_count = math.ceil(len(component_ids) / components_per_page)
+          plt.rcParams.update({"font.size": 7.5, "axes.titlesize": 7.5, "axes.labelsize": 6.5})
+
+          with PdfPages(report_path) as pdf:
+              for page_index in range(page_count):
+                  start = page_index * components_per_page
+                  stop = min(start + components_per_page, len(component_ids))
+                  fig = plt.figure(figsize=(11.69, 8.27))
+                  fig.text(0.035, 0.965, "sub-033 | AMICA candidate component review", fontsize=15, weight="bold")
+                  fig.text(
+                      0.035, 0.935,
+                      "120 s memory-task window (240–360 s) | 63 sensors | 57 effective components | "
+                      "AMICA stopped at max_iter=2500; convergence not established",
+                      fontsize=8.5,
+                  )
+                  fig.text(
+                      0.035, 0.908,
+                      "BIDS ds003838 v1.0.6 CTF coordinates (mm); maps shown in native W-file component order.",
+                      fontsize=7.5,
+                  )
+
+                  for local_index, component_index in enumerate(range(start, stop)):
+                      row = local_index // 3
+                      col = local_index % 3
+                      left = 0.035 + col * 0.322
+                      bottom = 0.755 - row * 0.194
+                      comp_id = int(component_ids[component_index])
+                      fig.text(left, bottom + 0.158, f"Component {comp_id:02d}", fontsize=9, weight="bold")
+
+                      ax_map = fig.add_axes([left + 0.004, bottom + 0.003, 0.135, 0.145])
+                      ax_map.add_patch(Circle((0, 0), radius, fill=False, linewidth=0.8, color="black"))
+                      ax_map.add_patch(Polygon(
+                          [[-radius * 0.10, radius * 0.98], [0, radius * 1.15], [radius * 0.10, radius * 0.98]],
+                          closed=False, fill=False, linewidth=0.8, color="black"
+                      ))
+                      ax_map.add_patch(Ellipse((-radius * 1.02, 0), radius * 0.16, radius * 0.34, fill=False, linewidth=0.65))
+                      ax_map.add_patch(Ellipse((radius * 1.02, 0), radius * 0.16, radius * 0.34, fill=False, linewidth=0.65))
+                      ax_map.scatter(
+                          sensor_xy[:, 0], sensor_xy[:, 1],
+                          c=maps[component_index], cmap="RdBu_r",
+                          vmin=-shared_limit, vmax=shared_limit,
+                          s=22, edgecolors="black", linewidths=0.25, zorder=3,
+                      )
+                      ax_map.set_xlim(-radius * 1.24, radius * 1.24)
+                      ax_map.set_ylim(-radius * 1.24, radius * 1.24)
+                      ax_map.set_aspect("equal")
+                      ax_map.axis("off")
+
+                      ax_psd = fig.add_axes([left + 0.151, bottom + 0.027, 0.157, 0.112])
+                      ax_psd.semilogy(frequencies, spectra[component_index], linewidth=0.9)
+                      ax_psd.set_xlim(1, 45)
+                      ax_psd.set_xlabel("Frequency (Hz)")
+                      ax_psd.set_ylabel("PSD (a.u.)")
+                      ax_psd.grid(True, alpha=0.25, linewidth=0.4)
+                      ax_psd.tick_params(labelsize=6)
+                      ax_psd.set_title("Activation spectrum", fontsize=7)
+
+                  fig.text(0.035, 0.055, "Sensor map: +CTF-Y (subject left) to the right; +CTF-X (anterior) upward. Shared color scale across all 57 maps.", fontsize=7)
+                  fig.text(0.035, 0.035, "Review aid only: no automatic ocular/single-electrode labels or removal decisions. Visual residual-epoch review remains separate.", fontsize=7)
+                  fig.text(0.93, 0.035, f"Page {page_index + 1}/{page_count}", ha="right", fontsize=7)
+                  pdf.savefig(fig, bbox_inches="tight")
+                  plt.close(fig)
+
+          report_bytes = report_path.read_bytes()
+          if len(report_bytes) < 10000:
+              raise SystemExit("Rendered review PDF is unexpectedly small.")
+          digest = hashlib.sha256(report_bytes).hexdigest()
+
+          readme_text = readme_path.read_text()
+          readme_text += (
+              "\n\n## Coordinate-verified component review report\n\n"
+              "- amica_component_review_report.pdf visualizes the 57 candidate component maps and spectra.\n"
+              "- Electrode positions come from the pinned BIDS sub-033_task-memory_electrodes.tsv "
+              "in ds003838 v1.0.6; coordinate system CTF, units mm.\n"
+              "- Sensor-plane display uses CTF +Y (left) horizontally and +X (anterior) vertically. "
+              "The plot is a sensor-position scatter, not a spherical interpolation.\n"
+              "- The PDF contains no component labels, accept/reject decisions, or automated removals. "
+              "AMICA stopped at the iteration cap and convergence remains unestablished.\n"
+          )
+          readme_path.write_text(readme_text)
+
+          # Refresh all manifest records, including README, and add the private PDF.
+          recorded_paths = {item["path"] for item in manifest["files"]}
+          recorded_paths.add("README.md")
+          recorded_paths.add(report_path.name)
+          records = []
+          for name in sorted(recorded_paths):
+              p = root / name
+              if not p.is_file():
+                  raise SystemExit(f"Manifest payload missing after report generation: {name}")
+              payload = p.read_bytes()
+              records.append({
+                  "path": name,
+                  "bytes": len(payload),
+                  "sha256": hashlib.sha256(payload).hexdigest(),
+              })
+          manifest["files"] = records
+          manifest["review_report_metadata"] = {
+              "file": report_path.name,
+              "pages": page_count,
+              "components": int(len(component_ids)),
+              "coordinate_source": "OpenNeuro ds003838 v1.0.6 sub-033_task-memory_electrodes.tsv",
+              "coordinate_blob_sha": "109b2c38ebe8d60d961a3199df7b1109e2583270",
+              "coordinate_system": "CTF",
+              "coordinate_units": "mm",
+              "projection": "sensor-position scatter; +CTF-Y horizontal (subject left), +CTF-X vertical (anterior)",
+              "automatic_component_classification": False,
+              "automatic_component_removal": False,
+              "convergence_established": False,
+          }
+          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+
+          print(json.dumps({
+              "report": report_path.name,
+              "report_bytes": len(report_bytes),
+              "report_sha256": digest,
+              "pages": page_count,
+              "component_maps": list(maps.shape),
+              "component_spectra": list(spectra.shape),
+              "electrode_coordinate_rows": len(electrode_rows),
+              "channel_order_exact_match": True,
+              "component_classification_performed": False,
+          }, indent=2))
+          PY
+
+      - name: Commit visual review report to the private result branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C private-repo config user.name "CogSci AMICA review-report transfer"
+          git -C private-repo config user.email "research-bot@example.invalid"
+          git -C private-repo status --short
+          git -C private-repo add \
+            results/preprocessing/amica-pilot/sub-033/run-51552760856/amica_component_review_report.pdf \
+            results/preprocessing/amica-pilot/sub-033/run-51552760856/README.md \
+            results/preprocessing/amica-pilot/sub-033/run-51552760856/private_transfer_manifest.json
+          git -C private-repo commit -m "Add coordinate-verified sub-033 AMICA component review report"
+          result_commit="$(git -C private-repo rev-parse HEAD)"
+          result_branch="results/sub033-official-amica-51552760856"
+          git -C private-repo push origin "HEAD:refs/heads/$result_branch"
+          remote_commit="$(git -C private-repo ls-remote --heads origin "refs/heads/$result_branch" | awk '{print $1}')"
+          test "$remote_commit" = "$result_commit"
+          echo "PRIVATE_RESULT_BRANCH=$result_branch"
+          echo "PRIVATE_RESULT_COMMIT=$result_commit"
+          echo "PRIVATE_REVIEW_REPORT_PATH=results/preprocessing/amica-pilot/sub-033/run-51552760856/amica_component_review_report.pdf"
+          echo "PRIVATE_RESULT_VERIFIED=true"
+
+      - name: Remove temporary report workspace
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f electrodes.tsv coordsystem.json
+          rm -rf private-repo
+          test ! -e electrodes.tsv
+          test ! -e coordsystem.json
+          test ! -e private-repo
+          echo "temporary_private_checkout_removed=true"
