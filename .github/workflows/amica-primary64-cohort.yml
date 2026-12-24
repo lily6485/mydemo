@@ -57,6 +57,7 @@ jobs:
           git config --global user.name "Public-runner cohort planner"
           git config --global user.email "research-bot@example.invalid"
       - name: Fetch and verify pinned OpenNeuro participant metadata
+        id: roster
         run: |
           set -euo pipefail
           export DATASET_ROOT="$RUNNER_TEMP/ds003838"
@@ -68,20 +69,31 @@ jobs:
             --participants-tsv "$DATASET_ROOT/participants.tsv" \
             --roster-json configs/primary_amica_cohort.json \
             --output-json "$RUNNER_TEMP/primary-roster-validation.json"
-          python - "$RUNNER_TEMP/primary-roster-validation.json" "$GITHUB_OUTPUT" <<'PY'
+          python - "$RUNNER_TEMP/primary-roster-validation.json" "$GITHUB_OUTPUT" runs/cohort-amica-request.json <<'PY'
           import hashlib, json, pathlib, sys
           result=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          request=json.loads(pathlib.Path(sys.argv[3]).read_text())
           assert result["status"] == "primary_amica_roster_validated"
           assert result["primary_participant_count"] == 64
           assert result["sensitivity_only_participants"] == ["sub-094"]
-          ids=json.dumps(result["primary_participants"],separators=(",",":"))
+          excluded=set(request.get("excluded_participants", []))
+          unknown=excluded-set(result["primary_participants"])
+          if unknown:
+              raise SystemExit(f"Request excludes non-primary participants: {sorted(unknown)}")
+          ids_to_run=[x for x in result["primary_participants"] if x not in excluded]
+          if not ids_to_run:
+              raise SystemExit("Request produces an empty primary matrix")
+          ids=json.dumps(ids_to_run,separators=(",",":"))
           roster=pathlib.Path("configs/primary_amica_cohort.json")
           with pathlib.Path(sys.argv[2]).open("a") as out:
               out.write("primary_ids="+ids+"\n")
+              out.write("n_subjects_to_run="+str(len(ids_to_run))+"\n")
               out.write("roster_sha256="+hashlib.sha256(roster.read_bytes()).hexdigest()+"\n")
               out.write("participants_sha256="+result["participants_tsv_sha256"]+"\n")
           print("PRIMARY64_ROSTER_VALIDATION=PASS")
           print("PRIMARY64_COUNT=64")
+          print("SUBJECTS_IN_THIS_REQUEST="+str(len(ids_to_run)))
+          print("EXCLUDED_FROM_THIS_REQUEST="+",".join(sorted(excluded)))
           print("SENSITIVITY_ONLY=sub-094")
           PY
       - name: Remove metadata-only checkout
