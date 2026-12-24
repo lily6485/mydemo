@@ -23,6 +23,48 @@ jobs:
       - name: Checkout mirrored project source
         uses: actions/checkout@v4
 
+      - name: Verify private repository write credential before compute
+        shell: bash
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${PRIVATE_REPO_TOKEN:-}" ]]; then
+            echo "::error::Missing mydemo Actions secret PRIVATE_REPO_TOKEN. Add a fine-grained token for lily6485/cogsci2027-network-stability-13 with Contents read/write."
+            exit 1
+          fi
+          export PRIVATE_REPO_TOKEN
+          python - <<'PY'
+          import json, os, urllib.request, urllib.error
+          token = os.environ["PRIVATE_REPO_TOKEN"]
+          request = urllib.request.Request(
+              "https://api.github.com/repos/lily6485/cogsci2027-network-stability-13",
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              },
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  data = json.load(response)
+          except urllib.error.HTTPError as error:
+              raise SystemExit(f"Private repository authorization check failed (HTTP {error.code}).")
+          permissions = data.get("permissions") or {}
+          if permissions.get("push") is not True:
+              raise SystemExit("Token can read the private repository but does not report Contents write access.")
+          print("Private destination is reachable and token reports push permission.")
+          PY
+
+      - name: Checkout private destination repository
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: main
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private-repo
+          persist-credentials: true
+
       - name: Set up exact Python version
         uses: actions/setup-python@v5
         with:
@@ -119,7 +161,7 @@ jobs:
           ./venv/bin/python scripts/validate_subject_major_pilot.py \
             --out-dir /tmp/sub033-public-runner-output \
             --participant sub-033 \
-            --n-folds 5
+            --n-folds 5 | tee logs/sub033-validation.json
 
       - name: Emit a non-sensitive extraction receipt only
         shell: bash
@@ -164,6 +206,132 @@ jobs:
           }
           print(json.dumps(receipt, indent=2))
           PY
+
+      - name: Transfer validated derived outputs to a private results branch
+        shell: bash
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          source_dir="/tmp/sub033-public-runner-output"
+          dest_dir="$GITHUB_WORKSPACE/private-repo/results/public-runner/sub-033/run-$GITHUB_RUN_ID"
+          mkdir -p "$dest_dir/extraction" "$dest_dir/provenance"
+
+          # Fail closed: only the manifest, shared event dictionary, five
+          # fold feature/spatial files, and sub-033 network matrices may leave
+          # this public runner. No raw EEG, behavior source TSV, or annex data.
+          ./venv/bin/python - <<'PY'
+          from pathlib import Path
+          root = Path("/tmp/sub033-public-runner-output")
+          expected = {"event_dictionary.json", "subject_major_manifest.json"}
+          for fold_id in range(1, 6):
+              prefix = f"outer-fold-{fold_id:02d}"
+              expected.add(f"{prefix}/fold_features.csv")
+              expected.add(f"{prefix}/spatial_template.json")
+              expected.add(f"{prefix}/block_networks/sub-033_block_networks.npz")
+          actual = {
+              p.relative_to(root).as_posix()
+              for p in root.rglob("*") if p.is_file()
+          }
+          if actual != expected:
+              extra, missing = sorted(actual - expected), sorted(expected - actual)
+              raise SystemExit(f"Output allowlist mismatch; extra={extra}; missing={missing}")
+          total_bytes = sum((root / p).stat().st_size for p in actual)
+          if total_bytes > 100 * 1024 * 1024:
+              raise SystemExit(f"Derived output unexpectedly large: {total_bytes} bytes")
+          manifest = __import__("json").loads((root / "subject_major_manifest.json").read_text())
+          if manifest.get("processed_participant_ids") != ["sub-033"]:
+              raise SystemExit("Refusing transfer: processed participant set is not exactly sub-033")
+          if manifest.get("dataset_git_commit") != "2b2929557878cbd1278c7ef5281f6f875b74152a":
+              raise SystemExit("Refusing transfer: dataset snapshot commit mismatch")
+          if manifest.get("confirmatory_model_ready") is not False:
+              raise SystemExit("Refusing transfer: confirmatory gate unexpectedly changed")
+          print(f"Allowlisted {len(actual)} derived files ({total_bytes} bytes).")
+          PY
+
+          cp -a "$source_dir/." "$dest_dir/extraction/"
+          cp logs/runner-baseline.txt logs/pip-freeze-all.txt \
+             logs/known-version-constraints.txt logs/sub033-extraction-receipt.json \
+             logs/sub033-validation.json "$dest_dir/provenance/"
+
+          cat > "$dest_dir/README.md" <<EOF
+          # sub-033 public-runner technical extraction
+
+          This directory contains derived outputs only from one engineering
+          extraction of sub-033 using OpenNeuro ds003838 v1.0.6.
+
+          - Public runner workflow: https://github.com/lily6485/mydemo/actions/runs/$GITHUB_RUN_ID
+          - Dataset commit: 2b2929557878cbd1278c7ef5281f6f875b74152a
+          - Analysis runner commit: $GITHUB_SHA
+          - Processed participant: sub-033 only
+          - Five outer folds; validator returned valid=true.
+          - Confirmatory model readiness: false.
+          - AMICA and manual residual-artifact review remain pending.
+
+          Raw EEG and source behavior/event files are not included. The runner
+          allowlist permits only the subject-major manifest, event dictionary,
+          fold feature tables, fold-local sensor templates, and sub-033 network
+          matrices. Per-file SHA-256 hashes and byte counts are in
+          private_transfer_manifest.json.
+          EOF
+
+          ./venv/bin/python - "$dest_dir" <<'PY'
+          import hashlib, json, sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          dest = Path(sys.argv[1])
+          records = []
+          for path in sorted(p for p in dest.rglob("*") if p.is_file()):
+              if path.name == "private_transfer_manifest.json":
+                  continue
+              payload = path.read_bytes()
+              records.append({
+                  "path": path.relative_to(dest).as_posix(),
+                  "bytes": len(payload),
+                  "sha256": hashlib.sha256(payload).hexdigest(),
+              })
+          extraction = json.loads((dest / "extraction/subject_major_manifest.json").read_text())
+          receipt = {
+              "created_utc": datetime.now(timezone.utc).isoformat(),
+              "purpose": "private preservation of validated single-participant engineering outputs",
+              "public_workflow_run_id": int(__import__("os").environ["GITHUB_RUN_ID"]),
+              "public_workflow_commit": __import__("os").environ["GITHUB_SHA"],
+              "private_destination_path": str(dest.relative_to(Path(__import__("os").environ["GITHUB_WORKSPACE"]) / "private-repo")),
+              "dataset_snapshot": extraction["dataset_snapshot"],
+              "dataset_git_commit": extraction["dataset_git_commit"],
+              "analysis_git_commit": extraction["analysis_git_commit"],
+              "processed_participant_ids": extraction["processed_participant_ids"],
+              "template_cohort_size": len(extraction["template_cohort_participant_ids"]),
+              "outer_folds": extraction["n_outer_folds"],
+              "confirmatory_model_ready": extraction["confirmatory_model_ready"],
+              "raw_eeg_included": False,
+              "source_behavior_or_event_tsv_included": False,
+              "files": records,
+          }
+          (dest / "private_transfer_manifest.json").write_text(json.dumps(receipt, indent=2) + "\n")
+          print(json.dumps({
+              "transferred_file_count": len(records) + 1,
+              "derived_data_file_count": sum(x["path"].startswith("extraction/") for x in records),
+              "transfer_manifest": "private_transfer_manifest.json",
+              "raw_eeg_included": False,
+          }, indent=2))
+          PY
+
+          git -C "$GITHUB_WORKSPACE/private-repo" config user.name "CogSci EEG result transfer"
+          git -C "$GITHUB_WORKSPACE/private-repo" config user.email "research-bot@example.invalid"
+          result_branch="results/sub033-public-runner-$GITHUB_RUN_ID"
+          git -C "$GITHUB_WORKSPACE/private-repo" switch -c "$result_branch"
+          git -C "$GITHUB_WORKSPACE/private-repo" add -f "results/public-runner/sub-033/run-$GITHUB_RUN_ID"
+          git -C "$GITHUB_WORKSPACE/private-repo" commit -m "Add validated sub-033 public-runner derived outputs"
+          result_commit="$(git -C "$GITHUB_WORKSPACE/private-repo" rev-parse HEAD)"
+          git -C "$GITHUB_WORKSPACE/private-repo" push origin "HEAD:refs/heads/$result_branch"
+          remote_commit="$(git -C "$GITHUB_WORKSPACE/private-repo" ls-remote --heads origin "refs/heads/$result_branch" | awk '{print $1}')"
+          test "$remote_commit" = "$result_commit"
+          echo "PRIVATE_RESULT_BRANCH=$result_branch"
+          echo "PRIVATE_RESULT_COMMIT=$result_commit"
+          echo "PRIVATE_RESULT_PATH=results/public-runner/sub-033/run-$GITHUB_RUN_ID"
+          echo "PRIVATE_RESULT_VERIFIED=true"
 
       - name: Confirm no annex-backed raw payload remains on the runner
         if: always()
