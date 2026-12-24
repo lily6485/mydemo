@@ -34,7 +34,8 @@ jobs:
           python -m pytest -q \
             tests/test_amica_binary_stage.py \
             tests/test_prepare_fullrecording_amica_input.py \
-            tests/test_validate_primary_amica_cohort.py
+            tests/test_validate_primary_amica_cohort.py \\
+            tests/test_amica_component_review_bundle.py
 
   plan:
     runs-on: ubuntu-latest
@@ -317,6 +318,38 @@ jobs:
           print("OPTIMIZER_STATE_RESTORED=false")
           PY
 
+      - name: Build human-only component review packet after explicit convergence
+        if: steps.checkpoint.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          converged="$(python - "$RUN_DIR/stage/amica_stage_summary.json" <<'PY'
+          import json, pathlib, sys
+          print("true" if json.loads(pathlib.Path(sys.argv[1]).read_text()).get("convergence_criteria_met") is True else "false")
+          PY
+          )"
+          if [[ "$converged" == "true" ]]; then
+            mkdir -p "$RUN_DIR/component-review"
+            if python scripts/build_amica_component_review_bundle.py \\
+              --participant-id "$PARTICIPANT_ID" \\
+              --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \\
+              --channels-tsv "$DATASET_ROOT/$PARTICIPANT_ID/eeg/${PARTICIPANT_ID}_task-memory_channels.tsv" \\
+              --set-file "$DATASET_ROOT/$PARTICIPANT_ID/eeg/${PARTICIPANT_ID}_task-memory_eeg.set" \\
+              --amica-dir "$RUN_DIR/stage" \\
+              --summary-json "$RUN_DIR/stage/amica_stage_summary.json" \\
+              --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \\
+              --output-dir "$RUN_DIR/component-review"; then
+              echo "COMPONENT_REVIEW_PACKET_GENERATED=true"
+            else
+              echo "COMPONENT_REVIEW_PACKET_GENERATED=false"
+              echo "COMPONENT_REVIEW_PACKET_WARNING=review bundle generation failed; AMICA result will still be archived"
+              rm -rf "$RUN_DIR/component-review"
+            fi
+          else
+            echo "COMPONENT_REVIEW_PACKET_GENERATED=false"
+            echo "COMPONENT_REVIEW_PACKET_REASON=AMICA did not meet an explicit convergence criterion"
+          fi
+
       - name: Build private-only derived transfer
         if: steps.checkpoint.outputs.skip != 'true'
         run: |
@@ -329,6 +362,9 @@ jobs:
             test -s "$RUN_DIR/stage/$name"
             cp "$RUN_DIR/stage/$name" "$transfer/$name"
           done
+          if [[ -d "$RUN_DIR/component-review" ]]; then
+            cp "$RUN_DIR/component-review/"* "$transfer/"
+          fi
           python - "$transfer" "$PARTICIPANT_ID" <<'PY'
           import hashlib,json,os,pathlib,sys
           p=pathlib.Path(sys.argv[1]); s=json.loads((p/"amica_stage_summary.json").read_text())
@@ -361,6 +397,8 @@ jobs:
             "eeg_connectivity_computed":False,
             "held_out_network_prediction_computed":False,
             "passive_negative_control_computed":False,
+            "component_review_packet_generated":(p/"component_review.pdf").is_file(),
+            "component_adjudication_complete":False,
             "confirmatory_model_ready":False
           }
           (p/"run_provenance.json").write_text(json.dumps(prov,indent=2)+"\n")
@@ -370,6 +408,12 @@ jobs:
             "input.param","amica_run.log","amica_stage_summary.json","sha256_manifest.json",
             "run_provenance.json"
           }
+          if json.loads((p/"amica_stage_summary.json").read_text()).get("convergence_criteria_met") is True:
+            review={"component_review.pdf","component_adjudication_template.csv","review_packet_metadata.json","README.md"}
+            present=review.intersection({x.name for x in p.iterdir() if x.is_file()})
+            if present and present != review:
+              raise SystemExit(f"Incomplete component review packet: {sorted(present)}")
+            allowed |= present
           actual={x.name for x in p.iterdir() if x.is_file()}
           if actual != allowed:
             raise SystemExit(f"Transfer allowlist mismatch: missing={sorted(allowed-actual)} unexpected={sorted(actual-allowed)}")
