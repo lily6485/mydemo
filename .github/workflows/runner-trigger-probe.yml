@@ -1,4 +1,5 @@
 name: AMICA checkpoint equivalence (synthetic only)
+# Re-run after adding the GNU Fortran 15 test-only seed compatibility shim.
 
 on:
   push:
