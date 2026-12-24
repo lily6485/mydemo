@@ -1,0 +1,11 @@
+{
+  "request_id": "preprocessing-regression-annex-set-and-fdt-paths-v2",
+  "purpose": "synthetic_only_regression",
+  "includes_raw_eeg": false,
+  "tests": [
+    "tests/test_amica_binary_stage.py",
+    "tests/test_prepare_fullrecording_amica_input.py",
+    "tests/test_validate_primary_amica_cohort.py",
+    "tests/test_amica_component_review_bundle.py"
+  ]
+}
