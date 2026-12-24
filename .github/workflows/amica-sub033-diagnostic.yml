@@ -1,11 +1,6 @@
 name: Official AMICA sub-033 feasibility diagnostic (private outputs only)
 
 on:
-  push:
-    branches:
-      - diagnostics/amica-sub033-maxiter5000
-    paths:
-      - .github/workflows/amica-sub033-diagnostic.yml
   workflow_dispatch:
 
 permissions:
@@ -474,8 +469,33 @@ jobs:
               )
 
               run_log_text = log_path.read_text(errors="replace")
-              stopped_by_max_iter = bool(ll.size >= params["max_iter"]) or (
-                  f"{params['max_iter']} / {params['max_iter']}" in run_log_text
+              gradient_stop = "Exiting because norm of weight gradient less than" in run_log_text
+              likelihood_stop = "Exiting because likelihood increasing by less than" in run_log_text
+              nan_stop = "Got NaN! Exiting" in run_log_text
+              min_change_after_decrease = "minimum change threshold met, exiting loop" in run_log_text
+              explicit_stop = gradient_stop or likelihood_stop or nan_stop or min_change_after_decrease
+              stopped_by_max_iter = bool(ll.size >= params["max_iter"]) and not explicit_stop
+              if gradient_stop:
+                  stop_reason = "gradient_norm_threshold"
+              elif likelihood_stop:
+                  stop_reason = "likelihood_increment_threshold"
+              elif nan_stop:
+                  stop_reason = "nan_failure"
+              elif min_change_after_decrease:
+                  stop_reason = "minimum_change_after_likelihood_decrease"
+              elif stopped_by_max_iter:
+                  stop_reason = "max_iter"
+              elif timed_out:
+                  stop_reason = "timeout"
+              elif exit_code not in (0, None):
+                  stop_reason = "binary_nonzero_exit"
+              else:
+                  stop_reason = "unknown_early_exit"
+              convergence_criteria_met = bool(gradient_stop or likelihood_stop)
+              final_ll_increment = (
+                  float(ll[-1] - ll[-2])
+                  if ll.size >= 2 and np.isfinite(ll[-1]) and np.isfinite(ll[-2])
+                  else None
               )
               summary.update({
                   "fit_usable": False,
@@ -509,13 +529,20 @@ jobs:
                   "component_review_template_rows": int(num_components),
                   "iterations_reported_in_LL_file": int(ll.size),
                   "final_log_likelihood": float(ll[-1]) if ll.size and np.isfinite(ll[-1]) else None,
+                  "final_log_likelihood_increment": final_ll_increment,
+                  "final_reported_update_norm": (
+                      float(re.search(r"\\bnd\\s*=\\s*([0-9.Ee+-]+)", run_log_text).group(1))
+                      if re.search(r"\\bnd\\s*=\\s*([0-9.Ee+-]+)", run_log_text) else None
+                  ),
+                  "stop_reason": stop_reason,
                   "stopped_by_max_iter": stopped_by_max_iter,
                   "convergence_status": (
-                      "not_converged_stopped_by_max_iter"
-                      if stopped_by_max_iter else
-                      "not_established"
+                      "converged_gradient_norm" if gradient_stop else
+                      "converged_likelihood_increment" if likelihood_stop else
+                      "not_converged_stopped_by_max_iter" if stopped_by_max_iter else
+                      "not_converged_" + stop_reason
                   ),
-                  "convergence_criteria_met": False if stopped_by_max_iter else None,
+                  "convergence_criteria_met": convergence_criteria_met,
                   "component_adjudication_complete": False,
                   "not_applied_to_connectivity": True,
               })
