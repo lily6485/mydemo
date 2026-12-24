@@ -71,19 +71,23 @@ def prepare(
     dataset_commit: str,
     participant_id: str | None = None,
 ) -> dict:
+    # Preserve the BIDS-facing filename before resolving a Git-annex symlink.
+    # Path.resolve() points at an annex object whose basename is a hash, not the
+    # participant/task filename required for ID inference and validation.
+    source_set_name = set_file.name
     dataset_root = dataset_root.resolve()
     set_file = set_file.resolve()
     sidecar_path = sidecar_path.resolve()
     channels_path = channels_path.resolve()
     output_dir = output_dir.resolve()
     if participant_id is None:
-        match = re.match(r"(sub-\d{3})_task-memory_eeg\.set$", set_file.name)
+        match = re.match(r"(sub-\d{3})_task-memory_eeg\.set$", source_set_name)
         if not match:
             raise ValueError("Cannot infer participant ID from source .set filename")
         participant_id = match.group(1)
     if not re.fullmatch(r"sub-\d{3}", participant_id):
         raise ValueError("participant_id must be a BIDS sub-### label")
-    if set_file.name != f"{participant_id}_task-memory_eeg.set":
+    if source_set_name != f"{participant_id}_task-memory_eeg.set":
         raise ValueError("Source .set filename does not match participant_id")
     project_root = Path(__file__).resolve().parents[1]
     if output_dir == project_root or project_root in output_dir.parents:
