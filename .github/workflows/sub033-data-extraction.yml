@@ -91,7 +91,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          datalad clone https://github.com/OpenNeuroDatasets/ds003838.git ds003838
+          ./venv/bin/datalad clone https://github.com/OpenNeuroDatasets/ds003838.git ds003838
           cd ds003838
           git checkout 1.0.6
           test "$(git describe --tags --exact-match)" = "1.0.6"
@@ -176,7 +176,7 @@ jobs:
             echo "annex_payload_files_remaining_in_runner=$remaining"
             if [[ "$remaining" -ne 0 ]]; then
               echo "Attempting final DataLad cleanup."
-              datalad drop --what all --reckless availability || true
+              "$GITHUB_WORKSPACE/venv/bin/datalad" drop --what all --reckless availability || true
               remaining="$(git annex find --in=here | wc -l | tr -d ' ')"
               echo "annex_payload_files_remaining_after_cleanup=$remaining"
             fi
