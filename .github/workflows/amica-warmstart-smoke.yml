@@ -91,7 +91,7 @@ jobs:
           python -m pip install --upgrade pip==26.3.1
           python -m pip install numpy==2.4.6 pytest==9.1.0
           python -m pip check
-          python -m pytest -q research-source/tests/test_amica_binary_stage.py
+          (cd research-source && python -m pytest -q tests/test_amica_binary_stage.py)
 
       - name: Run two stages using the real pinned AMICA binary on synthetic data
         shell: bash
