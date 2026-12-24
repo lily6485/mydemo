@@ -9,7 +9,7 @@ permissions:
   contents: read
 concurrency:
   group: sub033-amica-convergence-public-runner
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   amica:
     runs-on: ubuntu-latest
