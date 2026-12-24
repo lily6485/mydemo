@@ -1,4 +1,5 @@
 name: AMICA warm-start loader smoke (synthetic only)
+# Re-run after aligning the fake binary log fixture with upstream mean/S messages.
 
 on:
   push:
