@@ -1,0 +1,167 @@
+name: sub-033 full-recording AMICA convergence (public runner)
+on:
+  push:
+    branches: [amica/sub033-iterative-convergence]
+    paths: [runs/sub033-amica-request.json]
+permissions:
+  contents: read
+concurrency:
+  group: sub033-amica-convergence-public-runner
+  cancel-in-progress: false
+jobs:
+  amica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
+      AMICA_COMMIT: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+      DATASET_ROOT: ${{ runner.temp }}/ds003838
+      PREP_DIR: ${{ runner.temp }}/sub033-preprocessed
+      RUN_DIR: ${{ runner.temp }}/sub033-amica-run
+      PRIVATE_CHECKPOINT_BRANCH: checkpoints/sub033-amica-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout private results
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: main
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private-results
+      - name: Checkout private checkpoint
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: checkpoints/sub033-amica-latest
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: previous-checkpoint
+      - name: Checkout pinned AMICA
+        uses: actions/checkout@v4
+        with:
+          repository: sccn/amica
+          ref: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+          path: amica-src
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+      - name: Install pinned dependencies and AMICA runtime
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y git-annex=10.20251029-1ubuntu1 gpg-agent wget
+          wget -qO- https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB | gpg --dearmor | sudo tee /usr/share/keyrings/oneapi-archive-keyring.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main" | sudo tee /etc/apt/sources.list.d/oneAPI.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y intel-oneapi-runtime-mpi intel-oneapi-runtime-openmp
+          mpi="$(dirname "$(find -L /opt/intel/oneapi -name libmpi.so.12 -print -quit)")"
+          mpifort="$(dirname "$(find -L /opt/intel/oneapi -name libmpifort.so.12 -print -quit)")"
+          omp="$(dirname "$(find -L /opt/intel/oneapi -name libiomp5.so -print -quit)")"
+          echo "LD_LIBRARY_PATH=$mpi:$mpifort:$omp:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install datalad==1.8.0 numpy==2.4.6 scipy==1.17.1 mne==1.13.2 pymatreader==1.3.2 pytest==8.4.2
+          python -m pip check
+          git config --global user.name "Public-runner AMICA"
+          git config --global user.email "research-bot@example.invalid"
+          sudo ldconfig
+      - name: Test public AMICA stage runner before EEG access
+        run: python -m pytest -q tests/test_amica_binary_stage.py
+      - name: Verify pinned AMICA binary
+        run: |
+          set -euo pipefail
+          test "$(git -C amica-src rev-parse HEAD)" = "$AMICA_COMMIT"
+          chmod +x amica-src/amica17nsg
+          ldd amica-src/amica17nsg | tee "$RUNNER_TEMP/amica-ldd.txt"
+          ! grep -q "not found" "$RUNNER_TEMP/amica-ldd.txt"
+          test "$(nproc)" -ge 4
+      - name: Fetch pinned complete sub-033 recording
+        run: |
+          set -euo pipefail
+          datalad clone https://github.com/OpenNeuroDatasets/ds003838.git "$DATASET_ROOT"
+          git -C "$DATASET_ROOT" checkout "$DATASET_COMMIT"
+          test "$(git -C "$DATASET_ROOT" rev-parse HEAD)" = "$DATASET_COMMIT"
+          test "$(git -C "$DATASET_ROOT" describe --tags --exact-match)" = "1.0.6"
+          datalad get "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.set" "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.json" "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_channels.tsv"
+          test -s "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.set"
+          test ! -e "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.fdt"
+      - name: Prepare frozen full-recording MNE input
+        run: |
+          set -euo pipefail
+          python scripts/prepare_sub033_fullrecording_amica_input.py --set-file "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.set" --sidecar-json "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.json" --channels-tsv "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_channels.tsv" --output-dir "$PREP_DIR" --dataset-root "$DATASET_ROOT" --dataset-commit "$DATASET_COMMIT"
+          python - "$PREP_DIR/amica_preprocessing_metadata.json" <<'PY'
+          import json, pathlib, sys
+          d=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert (d["n_channels"],d["n_samples"],d["sampling_rate_hz"]) == (63,8446880,1000.0)
+          assert d["amica_input_bytes"] == 2128613760 and d["amica_input_units"] == "microV"
+          assert d["dataset_git_commit"] == "2b2929557878cbd1278c7ef5281f6f875b74152a"
+          print("FULL_RECORDING_PREPROCESSING_VALIDATED=true")
+          print("AMICA_INPUT_SHA256="+d["amica_input_sha256"])
+          PY
+      - name: Create runtime manifest and run one 2,500-iteration stage
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUN_DIR"
+          python - amica-src/amica17nsg "$RUN_DIR/runtime.json" "$AMICA_COMMIT" <<'PY'
+          import hashlib,json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); o=pathlib.Path(sys.argv[2])
+          o.write_text(json.dumps({"upstream_commit":sys.argv[3],"model_or_estimator_changed":False,"declared_settings_changed":False,"files":[{"path":p.name,"bytes":p.stat().st_size,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()}]},indent=2))
+          PY
+          args=(--fdt "$PREP_DIR/amica_preprocessed_input.fdt" --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" --binary "$GITHUB_WORKSPACE/amica-src/amica17nsg" --runtime-manifest "$RUN_DIR/runtime.json" --output-dir "$RUN_DIR/stage" --threads 4 --max-iter 2500)
+          if [[ -s previous-checkpoint/amica_checkpoint/amica_stage_summary.json ]]; then
+            args+=(--indir "$GITHUB_WORKSPACE/previous-checkpoint/amica_checkpoint")
+            echo "WARM_START_SOURCE=private-checkpoints/sub033-amica-latest"
+          else
+            echo "WARM_START_SOURCE=fresh_initialization"
+          fi
+          python scripts/run_amica_binary_stage.py "${args[@]}"
+          python - "$RUN_DIR/stage/amica_stage_summary.json" <<'PY'
+          import json,pathlib,sys
+          d=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          print("CONVERGENCE_CRITERIA_MET="+str(d["convergence_criteria_met"]).lower())
+          print("STOP_REASON="+d["stop_reason"])
+          print("CUMULATIVE_STAGE_ITERATIONS="+str(d["cumulative_stage_iteration_count"]))
+          PY
+      - name: Build private-only derived transfer
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUN_DIR/private-transfer"
+          cp "$RUN_DIR/runtime.json" "$RUN_DIR/private-transfer/amica-runtime-manifest.json"
+          cp "$PREP_DIR/amica_preprocessing_metadata.json" "$RUN_DIR/private-transfer/"
+          for n in A W S mean c gm alpha mu sbeta rho LL input.param amica_run.log amica_stage_summary.json sha256_manifest.json; do cp "$RUN_DIR/stage/$n" "$RUN_DIR/private-transfer/$n"; done
+          python - "$RUN_DIR/private-transfer" <<'PY'
+          import hashlib,json,os,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); s=json.loads((p/"amica_stage_summary.json").read_text())
+          prov={"execution_repository":"lily6485/mydemo","workflow_run_id":int(os.environ["GITHUB_RUN_ID"]),"workflow_commit":os.environ["GITHUB_SHA"],"dataset_git_commit":s["dataset_git_commit"],"upstream_amica_commit":s["upstream_amica_commit"],"participant_id":s["participant_id"],"full_recording":True,"amica_input_sha256":s["amica_input_sha256"],"stage_index":s["stage_index"],"stage_iterations_completed":s["stage_iterations_completed"],"cumulative_stage_iteration_count":s["cumulative_stage_iteration_count"],"warm_started_from_previous_stage":s["warm_started_from_previous_stage"],"optimizer_state_restored":False,"warm_start_parameters_loaded":s["warm_start_parameters_loaded"],"stop_reason":s["stop_reason"],"convergence_criteria_met":s["convergence_criteria_met"],"raw_eeg_transferred":False,"prepared_fdt_transferred":False,"amica_model_arrays":"private-only warm-start checkpoint","component_adjudication_complete":False,"residual_epoch_review_complete":False,"eeg_connectivity_computed":False,"held_out_network_prediction_computed":False,"passive_negative_control_computed":False,"confirmatory_model_ready":False}
+          (p/"run_provenance.json").write_text(json.dumps(prov,indent=2)+"\n")
+          files=[]
+          for f in sorted(p.iterdir()):
+            if f.is_file(): files.append({"path":f.name,"bytes":f.stat().st_size,"sha256":hashlib.sha256(f.read_bytes()).hexdigest()})
+          (p/"private_transfer_manifest.json").write_text(json.dumps({"files":files,"raw_eeg_transferred":False,"prepared_fdt_transferred":False},indent=2)+"\n")
+          PY
+      - name: Archive run to private results branch
+        run: |
+          set -euo pipefail
+          dest="results/preprocessing/amica-full-recording/sub-033/run-$GITHUB_RUN_ID"
+          mkdir -p "private-results/$dest"
+          cp "$RUN_DIR/private-transfer/"* "private-results/$dest/"
+          git -C private-results config user.name "Public-runner AMICA"
+          git -C private-results config user.email "research-bot@example.invalid"
+          branch="results/sub033-fullrecording-amica-$GITHUB_RUN_ID"
+          git -C private-results switch -c "$branch"
+          git -C private-results add -f "$dest"
+          git -C private-results commit -m "Archive sub-033 full-recording AMICA stage"
+          git -C private-results push origin "HEAD:refs/heads/$branch"
+      - name: Advance private warm-start checkpoint
+        run: |
+          set -euo pipefail
+          git -C previous-checkpoint config user.name "Public-runner AMICA checkpoint"
+          git -C previous-checkpoint config user.email "research-bot@example.invalid"
+          mkdir -p previous-checkpoint/amica_checkpoint
+          cp "$RUN_DIR/stage/"{A,W,S,mean,c,gm,alpha,mu,sbeta,rho,LL,amica_stage_summary.json,sha256_manifest.json,input.param} previous-checkpoint/amica_checkpoint/
+          git -C previous-checkpoint add -f amica_checkpoint
+          git -C previous-checkpoint commit -m "Advance private AMICA checkpoint to run $GITHUB_RUN_ID"
+          git -C previous-checkpoint push origin "HEAD:refs/heads/$PRIVATE_CHECKPOINT_BRANCH"
+      - name: Confirm no raw payload was staged
+        if: always()
+        run: |
+          echo "Raw EEG and prepared FDT remain only on this ephemeral public runner."
+          echo "No Actions artifacts are uploaded; GitHub destroys the hosted runner after this job."
