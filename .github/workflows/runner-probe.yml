@@ -24,6 +24,8 @@ jobs:
           echo "--- CPU ---"
           nproc
           lscpu | sed -n '1,18p'
+          echo "--- CPU TOPOLOGY ---"
+          lscpu -e=CPU,CORE,SOCKET,NODE
           echo "--- MEMORY ---"
           free -b
           if [[ -r /sys/fs/cgroup/memory.max ]]; then
@@ -31,6 +33,12 @@ jobs:
           fi
           if [[ -r /sys/fs/cgroup/memory.peak ]]; then
             echo "cgroup_memory_peak_bytes=$(cat /sys/fs/cgroup/memory.peak)"
+          fi
+          if [[ -r /sys/fs/cgroup/memory/memory.limit_in_bytes ]]; then
+            echo "cgroup_v1_memory_limit_bytes=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes)"
+          fi
+          if [[ -r /sys/fs/cgroup/memory/memory.memsw.limit_in_bytes ]]; then
+            echo "cgroup_v1_memory_swap_limit_bytes=$(cat /sys/fs/cgroup/memory/memory.memsw.limit_in_bytes)"
           fi
           echo "--- DISK ---"
           df -h /
