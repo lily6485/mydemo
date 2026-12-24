@@ -110,7 +110,7 @@ def run_logged(command: list[str], cwd: Path, env: dict[str, str], log_path: Pat
     if completed.returncode != 0:
         tail = log_path.read_text(encoding="utf-8", errors="replace")[-12_000:]
         raise RuntimeError(
-            f"Command failed ({completed.returncode}): {' '.join(command)}\\n{tail}"
+            f"Command failed ({completed.returncode}): {' '.join(command)}\n{tail}"
         )
 
 
@@ -289,7 +289,7 @@ def build_input_param(
                 f"resume_rholrate0 {state['rholrate0']}",
                 f"resume_newtrate {state['newtrate']}",
             ])
-    return "\\n".join(rows) + "\\n"
+    return "\n".join(rows) + "\n"
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -489,7 +489,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "prepared_fdt_included_in_output": False,
         "output_sha256": hashes,
     }
-    (outdir / "amica_stage_summary.json").write_text(json.dumps(summary, indent=2) + "\\n")
+    (outdir / "amica_stage_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     (outdir / "runtime_manifest.json").write_text(json.dumps({
         "upstream_amica_commit": AMICA_COMMIT,
         "optimizer_checkpoint_mode": "exact_state_v1",
@@ -500,8 +500,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "patched_source_sha256": summary["patched_source_sha256"],
         "model_or_estimator_changed": False,
         "declared_analysis_settings_changed": False
-    }, indent=2) + "\\n")
-    (outdir / "sha256_manifest.json").write_text(json.dumps(hashes, indent=2) + "\\n")
+    }, indent=2) + "\n")
+    (outdir / "sha256_manifest.json").write_text(json.dumps(hashes, indent=2) + "\n")
     return summary
 
 
