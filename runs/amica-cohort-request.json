@@ -6,8 +6,9 @@
     "sub-042",
     "sub-093"
   ],
-  "max_iter_per_stage": 100,
+  "max_iter_per_stage": 400,
   "threads": 4,
   "checkpoint_policy": "one private branch per participant; parameter-only warm-start, no optimizer-state restore",
-  "output_policy": "private derived summaries/checkpoints only; never transfer raw .set or prepared .fdt"
+  "output_policy": "private derived summaries/checkpoints only; never transfer raw .set or prepared .fdt",
+  "request_id": "primary64-amica-public-code-pilot-stage-01"
 }
