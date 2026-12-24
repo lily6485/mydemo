@@ -409,6 +409,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         previous_summary = json.loads((previous / "amica_stage_summary.json").read_text(encoding="utf-8"))
         if int(previous_summary.get("random_seed", -1)) != seed:
             raise ValueError("Exact checkpoint participant seed mismatch")
+        if int(previous_summary.get("threads", -1)) != args.threads:
+            raise ValueError("Exact checkpoint OpenMP thread count differs from the previous stage")
         if previous_summary.get("optimizer_binary_sha256") != build_info["binary_sha256"]:
             raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
         if previous_summary.get("patched_source_sha256") != patched_source_hashes:
