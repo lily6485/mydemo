@@ -6,6 +6,8 @@ on:
       - amica/sub033-fullrecording-phase1
     paths:
       - scripts/preflight_cohort_amica_metadata.py
+      - scripts/validate_primary_amica_cohort.py
+      - config/primary_amica_roster.json
       - .github/workflows/amica-cohort-metadata-preflight.yml
 
 permissions:
@@ -113,6 +115,12 @@ jobs:
           echo "PRIVATE_RESULT_COMMIT=$commit"
           echo "PRIVATE_RESULT_VERIFIED=true"
 
+      - name: Validate frozen primary-64 and sub-094 sensitivity roster
+        run: |
+          python scripts/validate_primary_amica_cohort.py \
+            --participants-tsv "$RUNNER_TEMP/ds003838/participants.tsv" \
+            --roster-json config/primary_amica_roster.json \
+            --output-json "$RUNNER_TEMP/primary-amica-roster-validation.json"
       - name: Clean dataset metadata checkout
         if: always()
-        run: rm -rf "$RUNNER_TEMP/ds003838" "$RUNNER_TEMP/cohort-amica-metadata-preflight.json" "$RUNNER_TEMP/primary-amica-cohort-roster-validation.json"
+        run: rm -rf "$RUNNER_TEMP/ds003838" "$RUNNER_TEMP/cohort-amica-metadata-preflight.json" "$RUNNER_TEMP/primary-amica-roster-validation.json" "$RUNNER_TEMP/primary-amica-cohort-roster-validation.json"
