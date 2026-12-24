@@ -126,6 +126,30 @@ jobs:
           print("STOP_REASON="+d["stop_reason"])
           print("CUMULATIVE_STAGE_ITERATIONS="+str(d["cumulative_stage_iteration_count"]))
           PY
+      - name: Build human-only component review bundle only after explicit convergence
+        shell: bash
+        run: |
+          set -euo pipefail
+          converged="$(python - "$RUN_DIR/stage/amica_stage_summary.json" <<'PY'
+          import json, pathlib, sys
+          print("true" if json.loads(pathlib.Path(sys.argv[1]).read_text())["convergence_criteria_met"] else "false")
+          PY
+          )"
+          if [[ "$converged" != "true" ]]; then
+            echo "COMPONENT_REVIEW_BUNDLE_SKIPPED=AMICA_NOT_CONVERGED"
+            exit 0
+          fi
+          python scripts/build_amica_component_review_bundle.py \
+            --participant-id sub-033 \
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --channels-tsv "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_channels.tsv" \
+            --set-file "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.set" \
+            --amica-dir "$RUN_DIR/stage" \
+            --summary-json "$RUN_DIR/stage/amica_stage_summary.json" \
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --output-dir "$RUN_DIR/component-review"
+          echo "COMPONENT_REVIEW_BUNDLE_READY=true"
+
       - name: Build private-only derived transfer
         run: |
           set -euo pipefail
@@ -133,10 +157,14 @@ jobs:
           cp "$RUN_DIR/runtime.json" "$RUN_DIR/private-transfer/amica-runtime-manifest.json"
           cp "$PREP_DIR/amica_preprocessing_metadata.json" "$RUN_DIR/private-transfer/"
           for n in A W S mean c gm alpha mu sbeta rho LL input.param amica_run.log amica_stage_summary.json sha256_manifest.json; do cp "$RUN_DIR/stage/$n" "$RUN_DIR/private-transfer/$n"; done
+          if [[ -d "$RUN_DIR/component-review" ]]; then
+            mkdir -p "$RUN_DIR/private-transfer/component-review"
+            cp "$RUN_DIR/component-review/"* "$RUN_DIR/private-transfer/component-review/"
+          fi
           python - "$RUN_DIR/private-transfer" <<'PY'
           import hashlib,json,os,pathlib,sys
           p=pathlib.Path(sys.argv[1]); s=json.loads((p/"amica_stage_summary.json").read_text())
-          prov={"execution_repository":"lily6485/mydemo","workflow_run_id":int(os.environ["GITHUB_RUN_ID"]),"workflow_commit":os.environ["GITHUB_SHA"],"dataset_git_commit":s["dataset_git_commit"],"upstream_amica_commit":s["upstream_amica_commit"],"participant_id":s["participant_id"],"full_recording":True,"amica_input_sha256":s["amica_input_sha256"],"stage_index":s["stage_index"],"stage_iterations_completed":s["stage_iterations_completed"],"cumulative_stage_iteration_count":s["cumulative_stage_iteration_count"],"warm_started_from_previous_stage":s["warm_started_from_previous_stage"],"optimizer_state_restored":False,"warm_start_parameters_loaded":s["warm_start_parameters_loaded"],"stop_reason":s["stop_reason"],"convergence_criteria_met":s["convergence_criteria_met"],"raw_eeg_transferred":False,"prepared_fdt_transferred":False,"amica_model_arrays":"private-only warm-start checkpoint","component_adjudication_complete":False,"residual_epoch_review_complete":False,"eeg_connectivity_computed":False,"held_out_network_prediction_computed":False,"passive_negative_control_computed":False,"confirmatory_model_ready":False}
+          prov={"execution_repository":"lily6485/mydemo","workflow_run_id":int(os.environ["GITHUB_RUN_ID"]),"workflow_commit":os.environ["GITHUB_SHA"],"dataset_git_commit":s["dataset_git_commit"],"upstream_amica_commit":s["upstream_amica_commit"],"participant_id":s["participant_id"],"full_recording":True,"amica_input_sha256":s["amica_input_sha256"],"stage_index":s["stage_index"],"stage_iterations_completed":s["stage_iterations_completed"],"cumulative_stage_iteration_count":s["cumulative_stage_iteration_count"],"warm_started_from_previous_stage":s["warm_started_from_previous_stage"],"optimizer_state_restored":False,"warm_start_parameters_loaded":s["warm_start_parameters_loaded"],"stop_reason":s["stop_reason"],"convergence_criteria_met":s["convergence_criteria_met"],"raw_eeg_transferred":False,"prepared_fdt_transferred":False,"amica_model_arrays":"private-only warm-start checkpoint","component_review_bundle_ready":(p/"component-review"/"component_review.pdf").is_file(),"component_adjudication_complete":False,"residual_epoch_review_complete":False,"eeg_connectivity_computed":False,"held_out_network_prediction_computed":False,"passive_negative_control_computed":False,"confirmatory_model_ready":False}
           (p/"run_provenance.json").write_text(json.dumps(prov,indent=2)+"\n")
           files=[]
           for f in sorted(p.iterdir()):
