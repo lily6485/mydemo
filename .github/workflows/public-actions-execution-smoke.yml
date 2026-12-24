@@ -1,0 +1,12 @@
+name: Public Actions execution smoke
+on: push
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm public hosted runner
+        run: |
+          echo "PUBLIC_ACTIONS_RUNNER_OK=true"
+          echo "RUN_ID=$GITHUB_RUN_ID"
