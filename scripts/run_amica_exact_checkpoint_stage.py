@@ -21,15 +21,15 @@ from typing import Any
 
 import numpy as np
 
-from patch_amica_checkpoint_support import apply_patch
-from run_amica_binary_stage import (
+from scripts.patch_amica_checkpoint_support import apply_patch
+from scripts.run_amica_binary_stage import (
     AMICA_COMMIT,
     DATASET_COMMIT,
     THRESHOLDS,
     parse_log,
     validate_prepared_input,
 )
-from test_amica_checkpoint_equivalence import (
+from scripts.test_amica_checkpoint_equivalence import (
     apply_gfortran_test_seed_compat,
     compile_binary,
     parse_state,
