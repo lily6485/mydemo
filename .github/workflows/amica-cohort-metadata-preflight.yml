@@ -33,6 +33,13 @@ jobs:
           ref: docs/participant-batching-no-runner-gate
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           path: research-source
+      - name: Check out private results destination
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: main
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private-results
       - name: Install DataLad and git-annex
         run: |
           sudo apt-get update -qq
@@ -61,6 +68,51 @@ jobs:
             --participants-tsv "$RUNNER_TEMP/ds003838/participants.tsv" \
             --roster-json research-source/configs/primary_amica_cohort.json \
             --output-json "$RUNNER_TEMP/primary-amica-cohort-roster-validation.json"
+      - name: Transfer the metadata-only cohort preflight to the private repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest_dir="results/preprocessing/amica-cohort-preflight/run-$GITHUB_RUN_ID"
+          mkdir -p "private-results/$dest_dir"
+          cp "$RUNNER_TEMP/cohort-amica-metadata-preflight.json" "private-results/$dest_dir/"
+          cp "$RUNNER_TEMP/primary-amica-cohort-roster-validation.json" "private-results/$dest_dir/"
+          python - "$RUNNER_TEMP/cohort-amica-metadata-preflight.json" "$RUNNER_TEMP/primary-amica-cohort-roster-validation.json" "private-results/$dest_dir/run_provenance.json" <<'PY'
+          import hashlib, json, os, pathlib, sys
+          metadata_path, roster_path, output_path = map(pathlib.Path, sys.argv[1:])
+          metadata = json.loads(metadata_path.read_text())
+          roster = json.loads(roster_path.read_text())
+          provenance = {
+              "execution_repository": "lily6485/mydemo",
+              "execution_repository_visibility": "public",
+              "workflow_run_id": int(os.environ["GITHUB_RUN_ID"]),
+              "workflow_commit": os.environ["GITHUB_SHA"],
+              "dataset_git_commit": metadata["dataset_git_commit"],
+              "participants_tsv_sha256": roster["participants_tsv_sha256"],
+              "roster_json_sha256": roster["roster_json_sha256"],
+              "eeg_eligible_candidate_count": 65,
+              "primary_participant_count": 64,
+              "sensitivity_only_participants": ["sub-094"],
+              "raw_eeg_payload_fetched": False,
+              "amica_fit_performed": False,
+              "network_features_computed": False,
+              "network_prediction_computed": False,
+          }
+          output_path.write_text(json.dumps(provenance, indent=2) + "\n")
+          PY
+          git -C private-results config user.name "Public-runner cohort metadata preflight"
+          git -C private-results config user.email "research-bot@example.invalid"
+          result_branch="results/amica-cohort-preflight-$GITHUB_RUN_ID"
+          git -C private-results switch -c "$result_branch"
+          git -C private-results add -f "$dest_dir"
+          git -C private-results commit -m "Archive 64-person AMICA cohort metadata preflight"
+          commit="$(git -C private-results rev-parse HEAD)"
+          git -C private-results push origin "HEAD:refs/heads/$result_branch"
+          remote="$(git -C private-results ls-remote --heads origin "refs/heads/$result_branch" | awk '{print $1}')"
+          test "$remote" = "$commit"
+          echo "PRIVATE_RESULT_BRANCH=$result_branch"
+          echo "PRIVATE_RESULT_COMMIT=$commit"
+          echo "PRIVATE_RESULT_VERIFIED=true"
+
       - name: Clean dataset metadata checkout
         if: always()
         run: rm -rf "$RUNNER_TEMP/ds003838" "$RUNNER_TEMP/cohort-amica-metadata-preflight.json" "$RUNNER_TEMP/primary-amica-cohort-roster-validation.json"
