@@ -1,5 +1,5 @@
 {
-  "request_id": "amica-full-optimizer-state-resume-equivalence-2026-12-24-v3-preserve-counters",
+  "request_id": "amica-full-optimizer-state-resume-equivalence-2026-12-24-v4-fixture-newline-fix",
   "data_origin": "synthetic_only",
   "run_continuous_reference": true,
   "run_checkpointed_segments": [
@@ -13,5 +13,5 @@
   "participant_eeg": false,
   "raw_eeg_transfer": false,
   "prepared_fdt_transfer": false,
-  "reason_for_rerun": "The prior run established byte-identical model arrays and LL across iterations 1-100. Before production integration, fix the remaining source-level counter handling so numrej is preserved on resume, and run patch guard tests plus the full synthetic equivalence again."
+  "reason_for_rerun": "The prior run failed only the newly added static patch test because its fixture encoded literal backslash-n characters instead of actual newlines. Fixture corrected; checkpoint code retains restored numrej instead of resetting it."
 }
