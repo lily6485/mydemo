@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   infer:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
