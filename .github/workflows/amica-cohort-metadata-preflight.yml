@@ -31,6 +31,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y git-annex
           python -m pip install --upgrade pip==26.3.1 datalad==1.8.0
+          git config --global user.name "CogSci AMICA metadata preflight"
+          git config --global user.email "research-bot@example.invalid"
       - name: Clone and pin OpenNeuro metadata
         run: |
           set -euo pipefail
