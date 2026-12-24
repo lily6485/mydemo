@@ -1,0 +1,68 @@
+name: Public-only EEG cohort metadata and roster preflight
+
+on:
+  push:
+    branches:
+      - amica/sub033-fullrecording-phase1
+    paths:
+      - scripts/preflight_cohort_amica_metadata.py
+      - scripts/validate_primary_amica_cohort.py
+      - config/primary_amica_roster.json
+      - .github/workflows/amica-public-only-cohort-preflight.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amica-public-only-cohort-preflight
+  cancel-in-progress: false
+
+jobs:
+  public-only-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out public execution repository only
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+      - name: Install DataLad and git-annex
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y git-annex
+          python -m pip install --upgrade pip==26.3.1 datalad==1.8.0
+          git config --global user.name "Public-only cohort metadata preflight"
+          git config --global user.email "research-bot@example.invalid"
+      - name: Clone and pin OpenNeuro metadata only
+        run: |
+          set -euo pipefail
+          datalad clone https://github.com/OpenNeuroDatasets/ds003838.git "$RUNNER_TEMP/ds003838"
+          git -C "$RUNNER_TEMP/ds003838" checkout 2b2929557878cbd1278c7ef5281f6f875b74152a
+          test "$(git -C "$RUNNER_TEMP/ds003838" rev-parse HEAD)" = "2b2929557878cbd1278c7ef5281f6f875b74152a"
+      - name: Inspect all EEG candidates without downloading raw EEG
+        run: |
+          python scripts/preflight_cohort_amica_metadata.py \
+            --dataset-root "$RUNNER_TEMP/ds003838" \
+            --expected-commit 2b2929557878cbd1278c7ef5281f6f875b74152a \
+            --out "$RUNNER_TEMP/cohort-amica-metadata-preflight.json"
+      - name: Validate the public frozen primary-64 and sub-094 sensitivity roster
+        run: |
+          python scripts/validate_primary_amica_cohort.py \
+            --participants-tsv "$RUNNER_TEMP/ds003838/participants.tsv" \
+            --roster-json config/primary_amica_roster.json \
+            --output-json "$RUNNER_TEMP/primary-amica-roster-validation.json"
+      - name: Upload metadata-only reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-only-cohort-metadata-preflight-${{ github.run_id }}
+          path: |
+            $RUNNER_TEMP/cohort-amica-metadata-preflight.json
+            $RUNNER_TEMP/primary-amica-roster-validation.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Clean dataset metadata checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ds003838" "$RUNNER_TEMP/cohort-amica-metadata-preflight.json" "$RUNNER_TEMP/primary-amica-roster-validation.json"
