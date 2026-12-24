@@ -26,6 +26,13 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11.18"
+      - name: Check out private frozen cohort roster and validator
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: docs/participant-batching-no-runner-gate
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: research-source
       - name: Install DataLad and git-annex
         run: |
           sudo apt-get update -qq
@@ -47,6 +54,13 @@ jobs:
             --dataset-root "$RUNNER_TEMP/ds003838" \
             --expected-commit 2b2929557878cbd1278c7ef5281f6f875b74152a \
             --out "$RUNNER_TEMP/cohort-amica-metadata-preflight.json"
+      - name: Validate frozen primary 64 and sensitivity-only sub-094 roster
+        run: |
+          set -euo pipefail
+          python research-source/scripts/validate_primary_amica_cohort.py \
+            --participants-tsv "$RUNNER_TEMP/ds003838/participants.tsv" \
+            --roster-json research-source/configs/primary_amica_cohort.json \
+            --output-json "$RUNNER_TEMP/primary-amica-cohort-roster-validation.json"
       - name: Clean dataset metadata checkout
         if: always()
-        run: rm -rf "$RUNNER_TEMP/ds003838" "$RUNNER_TEMP/cohort-amica-metadata-preflight.json"
+        run: rm -rf "$RUNNER_TEMP/ds003838" "$RUNNER_TEMP/cohort-amica-metadata-preflight.json" "$RUNNER_TEMP/primary-amica-cohort-roster-validation.json"
