@@ -475,9 +475,9 @@ jobs:
                   "component_review_eligibility": "blocked_short_window_not_full_recording",
                   "component_review_block_reason": (
                       "This workflow processes only a 120-second feasibility window, not "
-                      "full-recording/source-equivalent AMICA. The fit also stopped at "
-                      "max_iter=2500, so convergence was not established. Finite matrices "
-                      "are diagnostic-only and cannot pass the source-preprocessing gate."
+                      "full-recording/source-equivalent AMICA. Finite matrices from this "
+                      "short window are diagnostic-only and cannot pass the source-"
+                      "preprocessing gate, regardless of window-level convergence."
                   ),
                   "finite_diagnostic_outputs_present": True,
                   "diagnostic_outputs_only": True,
@@ -581,7 +581,7 @@ jobs:
               "amica_input_parameters.txt.\n"
               "- Effective component count is inferred from the square W matrix using the pinned upstream reader semantics; it may be below requested pcakeep.\n"
               "- The blank component-review template contains no automatic labels or removal decisions.\n"
-              "- This 120-second window is not full-recording/source-equivalent AMICA. Finite maps/spectra are diagnostic-only; finite maps/spectra from this short window are not eligible for human component adjudication, regardless of window-level convergence.\n"
+              "- This 120-second window is not full-recording/source-equivalent AMICA. Finite maps/spectra are diagnostic-only and are not eligible for human component adjudication, regardless of window-level convergence.\n"
               "- Manual ocular/single-electrode component adjudication and visual "
               "residual-epoch review remain open.\n"
           )
