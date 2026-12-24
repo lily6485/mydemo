@@ -1,11 +1,6 @@
 name: Official AMICA sub-033 feasibility diagnostic (private outputs only)
 
 on:
-  push:
-    branches:
-      - pilot/sub033-public-runner
-    paths:
-      - .github/workflows/amica-sub033-diagnostic.yml
   workflow_dispatch:
 
 permissions:
@@ -474,9 +469,20 @@ jobs:
                   f"{params['max_iter']} / {params['max_iter']}" in run_log_text
               )
               summary.update({
-                  "fit_usable": True,
-                  "fit_usable_for_component_review": True,
-                  "component_review_bundle_ready": True,
+                  "fit_usable": False,
+                  "fit_usable_for_component_review": False,
+                  "component_review_bundle_ready": False,
+                  "component_review_eligibility": "blocked_short_window_and_convergence_not_established",
+                  "component_review_block_reason": (
+                      "This workflow processes only a 120-second feasibility window, not "
+                      "full-recording/source-equivalent AMICA. The fit also stopped at "
+                      "max_iter=2500, so convergence was not established. Finite matrices "
+                      "are diagnostic-only and cannot pass the source-preprocessing gate."
+                  ),
+                  "finite_diagnostic_outputs_present": True,
+                  "diagnostic_outputs_only": True,
+                  "full_recording_source_equivalent": False,
+                  "source_preprocessing_gate_passed": False,
                   "requested_pcakeep": pcakeep,
                   "effective_num_components": num_components,
                   "runtime_parameters_match_declared": True,
@@ -496,11 +502,11 @@ jobs:
                   "final_log_likelihood": float(ll[-1]) if ll.size and np.isfinite(ll[-1]) else None,
                   "stopped_by_max_iter": stopped_by_max_iter,
                   "convergence_status": (
-                      "not_established_stopped_by_max_iter"
+                      "not_converged_stopped_by_max_iter"
                       if stopped_by_max_iter else
                       "not_established"
                   ),
-                  "convergence_criteria_met": None,
+                  "convergence_criteria_met": False if stopped_by_max_iter else None,
                   "component_adjudication_complete": False,
                   "not_applied_to_connectivity": True,
               })
@@ -575,7 +581,7 @@ jobs:
               "amica_input_parameters.txt.\n"
               "- Effective component count is inferred from the square W matrix using the pinned upstream reader semantics; it may be below requested pcakeep.\n"
               "- The blank component-review template contains no automatic labels or removal decisions.\n"
-              "- Finite review files do not establish AMICA convergence.\n"
+              "- This 120-second window is not full-recording/source-equivalent AMICA. Finite maps/spectra are diagnostic-only; the max_iter stop did not establish convergence, so component review eligibility is false.\n"
               "- Manual ocular/single-electrode component adjudication and visual "
               "residual-epoch review remain open.\n"
           )
@@ -600,10 +606,17 @@ jobs:
               "amica_input_samples_included": False,
               "connectivity_outputs_modified": False,
               "confirmatory_model_ready": False,
+              "fit_usable": bool(fit.get("fit_usable", False)),
               "fit_usable_for_component_review": bool(fit.get("fit_usable_for_component_review", False)),
               "component_review_bundle_ready": bool(fit.get("component_review_bundle_ready", False)),
+              "component_review_eligibility": fit.get("component_review_eligibility"),
+              "finite_diagnostic_outputs_present": bool(fit.get("finite_diagnostic_outputs_present", False)),
+              "diagnostic_outputs_only": bool(fit.get("diagnostic_outputs_only", True)),
+              "full_recording_source_equivalent": False,
+              "source_preprocessing_gate_passed": False,
               "effective_num_components": fit.get("effective_num_components"),
               "convergence_status": fit.get("convergence_status"),
+              "convergence_criteria_met": fit.get("convergence_criteria_met"),
               "component_adjudication_complete": False,
               "files": records,
           }
