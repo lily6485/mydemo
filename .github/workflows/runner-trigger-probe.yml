@@ -1,0 +1,14 @@
+name: Synthetic runner trigger probe
+'on':
+  push:
+    branches:
+      - amica/checkpoint-resume-validation
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm public runner dispatch
+        run: |
+          echo "PUBLIC_RUNNER_TRIGGER_PROBE=ok"
+          uname -a
