@@ -5,6 +5,7 @@ on:
       - amica/sub033-iterative-convergence
     paths:
       - runs/sub033-amica-request.json
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
