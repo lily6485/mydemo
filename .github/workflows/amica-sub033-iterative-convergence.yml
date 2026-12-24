@@ -70,7 +70,7 @@ jobs:
           git config --global user.email "research-bot@example.invalid"
           sudo ldconfig
       - name: Test public AMICA stage runner before EEG access
-        run: python -m pytest -q tests/test_amica_binary_stage.py
+        run: python -m pytest -q tests/test_amica_binary_stage.py tests/test_prepare_fullrecording_amica_input.py
       - name: Verify pinned AMICA binary
         run: |
           set -euo pipefail
@@ -86,7 +86,7 @@ jobs:
           git -C "$DATASET_ROOT" checkout "$DATASET_COMMIT"
           test "$(git -C "$DATASET_ROOT" rev-parse HEAD)" = "$DATASET_COMMIT"
           test "$(git -C "$DATASET_ROOT" describe --tags --exact-match)" = "1.0.6"
-          datalad get "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.set" "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.json" "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_channels.tsv"
+          datalad -C "$DATASET_ROOT" get sub-033/eeg/sub-033_task-memory_eeg.set sub-033/eeg/sub-033_task-memory_eeg.json sub-033/eeg/sub-033_task-memory_channels.tsv
           test -s "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.set"
           test ! -e "$DATASET_ROOT/sub-033/eeg/sub-033_task-memory_eeg.fdt"
       - name: Prepare frozen full-recording MNE input
@@ -102,7 +102,7 @@ jobs:
           print("FULL_RECORDING_PREPROCESSING_VALIDATED=true")
           print("AMICA_INPUT_SHA256="+d["amica_input_sha256"])
           PY
-      - name: Create runtime manifest and run one 2,500-iteration stage
+      - name: Create runtime manifest and run a 400-iteration stage
         run: |
           set -euo pipefail
           mkdir -p "$RUN_DIR"
@@ -111,7 +111,7 @@ jobs:
           p=pathlib.Path(sys.argv[1]); o=pathlib.Path(sys.argv[2])
           o.write_text(json.dumps({"upstream_commit":sys.argv[3],"model_or_estimator_changed":False,"declared_settings_changed":False,"files":[{"path":p.name,"bytes":p.stat().st_size,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()}]},indent=2))
           PY
-          args=(--fdt "$PREP_DIR/amica_preprocessed_input.fdt" --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" --binary "$GITHUB_WORKSPACE/amica-src/amica17nsg" --runtime-manifest "$RUN_DIR/runtime.json" --output-dir "$RUN_DIR/stage" --threads 4 --max-iter 2500)
+          args=(--fdt "$PREP_DIR/amica_preprocessed_input.fdt" --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" --binary "$GITHUB_WORKSPACE/amica-src/amica17nsg" --runtime-manifest "$RUN_DIR/runtime.json" --output-dir "$RUN_DIR/stage" --threads 4 --max-iter 400)
           if [[ -s previous-checkpoint/amica_checkpoint/amica_stage_summary.json ]]; then
             args+=(--indir "$GITHUB_WORKSPACE/previous-checkpoint/amica_checkpoint")
             echo "WARM_START_SOURCE=private-checkpoints/sub033-amica-latest"
@@ -166,8 +166,23 @@ jobs:
           git -C previous-checkpoint add -f amica_checkpoint
           git -C previous-checkpoint commit -m "Advance private AMICA checkpoint to run $GITHUB_RUN_ID"
           git -C previous-checkpoint push origin "HEAD:refs/heads/$PRIVATE_CHECKPOINT_BRANCH"
-      - name: Confirm no raw payload was staged
+      - name: Confirm no raw payload was transferred
         if: always()
         run: |
-          echo "Raw EEG and prepared FDT remain only on this ephemeral public runner."
-          echo "No Actions artifacts are uploaded; GitHub destroys the hosted runner after this job."
+          echo "Raw EEG and prepared FDT were never copied to the private repository."
+          echo "No Actions artifacts were uploaded."
+
+      - name: Remove all temporary participant-derived data from public runner
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -d "$DATASET_ROOT" ]]; then
+            datalad -C "$DATASET_ROOT" drop --what all --reckless availability >/dev/null 2>&1 || true
+          fi
+          chmod -R u+rwX "$DATASET_ROOT" "$PREP_DIR" "$RUN_DIR" 2>/dev/null || true
+          rm -rf "$DATASET_ROOT" "$PREP_DIR" "$RUN_DIR"
+          test ! -e "$DATASET_ROOT"
+          test ! -e "$PREP_DIR"
+          test ! -e "$RUN_DIR"
+          echo "TEMPORARY_PARTICIPANT_DATA_REMOVED=true"
