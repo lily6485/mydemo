@@ -1,4 +1,5 @@
 name: AMICA checkpoint equivalence (synthetic only)
+# Add single-step resume-41 comparison to localize first divergence.
 # Add an uninterrupted 40-iteration reference to isolate first-segment vs resume divergence.
 # Diagnostic rerun reports every per-file model difference before failing.
 # Retry with PCA retained-dimension and data-rejection counters restored.
