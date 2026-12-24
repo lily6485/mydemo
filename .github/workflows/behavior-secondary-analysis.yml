@@ -76,7 +76,7 @@ jobs:
           PYTHONPATH: research-source:research-source/src
         run: |
           set -euo pipefail
-          python -m pytest -q research-source/tests/test_analyze_behavior_secondary.py
+          python -m pytest -q research-source/tests/test_analyze_behavior_secondary.py research-source/tests/test_audit_bids_paths.py
 
       - name: Fetch only lightweight BIDS behavioral and event inputs
         shell: bash
