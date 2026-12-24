@@ -1,0 +1,7 @@
+decision_id,decision_area,candidate_definition,data_snapshot,development_qc_basis,outcome_blind,unit_or_cell_definition,threshold_or_rule,action_if_not_met,sensitivity_check,decision_rationale,reviewer,review_date,code_commit,config_sha256,freeze_status,version
+bad_channel_definition,bad_channel_count,,,,,,,,,,,,,,not_frozen,
+resting_signal_quality,resting_signal_quality_metric,,,,,,,,,,,,,,not_frozen,
+artifact_rules,visual_residual_artifact_epoch_rules,,,,,,,,,,,,,,not_frozen,
+minimum_retained_epochs,minimum_epochs_per_block_condition,,,,,,,,,,,,,,not_frozen,
+event_sampling_rule,source_item_epoch_selection_for_connectivity,,,,,,,,,,,,,,not_frozen,
+below_minimum_action,participant_block_condition_retention_action,,,,,,,,,,,,,,not_frozen,
