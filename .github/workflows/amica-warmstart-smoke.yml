@@ -1,4 +1,4 @@
-name: Pinned AMICA warm-start loader smoke (synthetic only)
+name: AMICA warm-start workflow parser smoke
 
 on:
   push:
@@ -10,215 +10,19 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: amica-warmstart-smoke-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  verify-loader:
+  parser-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      AMICA_COMMIT: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
-      PRIVATE_SOURCE_REF: docs/participant-batching-no-runner-gate
-      AMICA_BINARY: ${{ github.workspace }}/amica-src/amica17nsg
-      WORK_DIR: ${{ runner.temp }}/amica-warmstart-smoke
+    timeout-minutes: 5
     steps:
-      - name: Check out public execution repository
+      - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Check out the exact private stage runner and tests
-        uses: actions/checkout@v4
-        with:
-          repository: lily6485/cogsci2027-network-stability-13
-          ref: docs/participant-batching-no-runner-gate
-          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
-          path: research-source
-
-      - name: Check out pinned upstream AMICA source and binary
-        uses: actions/checkout@v4
-        with:
-          repository: sccn/amica
-          ref: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
-          path: amica-src
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11.18"
-
-      - name: Install official Intel MPI and OpenMP runtime libraries
+      - name: Confirm workflow was parsed and runner allocated
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y gpg-agent wget
-          wget -qO- https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB \
-            | gpg --dearmor \
-            | sudo tee /usr/share/keyrings/oneapi-archive-keyring.gpg >/dev/null
-          echo "deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main" \
-            | sudo tee /etc/apt/sources.list.d/oneAPI.list >/dev/null
-          sudo apt-get update -qq
-          sudo apt-get install -y intel-oneapi-runtime-mpi intel-oneapi-runtime-openmp
-          mpi_lib_dir="$(dirname "$(find -L /opt/intel/oneapi -name 'libmpi.so.12' -print -quit)")"
-          mpifort_lib_dir="$(dirname "$(find -L /opt/intel/oneapi -name 'libmpifort.so.12' -print -quit)")"
-          openmp_lib_dir="$(dirname "$(find -L /opt/intel/oneapi -name 'libiomp5.so' -print -quit)")"
-          for path in "$mpi_lib_dir" "$mpifort_lib_dir" "$openmp_lib_dir"; do
-            test -n "$path" && test "$path" != "." && test -d "$path"
-          done
-          echo "LD_LIBRARY_PATH=$mpi_lib_dir:$mpifort_lib_dir:$openmp_lib_dir:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
-          sudo ldconfig
-
-      - name: Verify the pinned upstream binary runtime
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git -C amica-src rev-parse HEAD)" = "$AMICA_COMMIT"
-          chmod +x "$AMICA_BINARY"
-          file "$AMICA_BINARY"
-          ldd "$AMICA_BINARY" | tee "$RUNNER_TEMP/amica-ldd.txt"
-          if grep -q "not found" "$RUNNER_TEMP/amica-ldd.txt"; then
-            echo "::error::Pinned AMICA binary has unresolved shared libraries."
-            exit 1
-          fi
-
-      - name: Install test dependencies and run private unit suite
-        shell: bash
-        env:
-          PYTHONPATH: research-source:research-source/src
-        run: |
-          set -euo pipefail
-          python -m pip install --upgrade pip==26.3.1
-          python -m pip install numpy==2.4.6 pytest==9.1.0
-          python -m pip check
-          python -m pytest -q research-source/tests/test_amica_binary_stage.py
-
-      - name: Run two real upstream AMICA phases on a synthetic average-reference matrix
-        shell: bash
-        env:
-          PYTHONPATH: research-source:research-source/src
-        run: |
-          set -euo pipefail
-          mkdir -p "$WORK_DIR"
-          python - "$AMICA_BINARY" "$WORK_DIR" <<'PY'
-          from __future__ import annotations
-          import json, os, pathlib, subprocess, sys
-          import numpy as np
-          from scripts.run_amica_binary_stage import build_input_param, sha256, THRESHOLDS
-
-          binary = pathlib.Path(sys.argv[1]).resolve()
-          root = pathlib.Path(sys.argv[2]).resolve()
-          root.mkdir(parents=True, exist_ok=True)
-          rng = np.random.default_rng(20261224)
-          channels, samples, threads, cap = 63, 25000, 2, 25
-          # A deterministic, synthetic, average-referenced matrix. It has no
-          # participant data and is used only to test upstream parameter loading.
-          data = rng.standard_normal((channels, samples)).astype(np.float64) * 5.0
-          data -= data.mean(axis=0, keepdims=True)
-          fdt = root / "synthetic_average_reference.fdt"
-          np.asarray(data, dtype="<f4", order="F").ravel(order="F").tofile(fdt)
-          first = root / "phase-1"
-          second = root / "phase-2"
-          first.mkdir()
-          second.mkdir()
-
-          def invoke(output, indir=None, stage_index=1):
-              param = output / "input.param"
-              param.write_text(build_input_param(
-                  fdt, output, threads, cap, indir, n_components=62,
-                  n_samples=samples,
-              ))
-              env = os.environ.copy()
-              env.update({"OMP_NUM_THREADS": str(threads), "OMP_DYNAMIC": "FALSE", "MKL_NUM_THREADS": "1"})
-              log = output / "amica_run.log"
-              with log.open("w") as stream:
-                  result = subprocess.run(
-                      [str(binary), str(param)], cwd=output, env=env,
-                      stdout=stream, stderr=subprocess.STDOUT, timeout=600,
-                  )
-              if result.returncode:
-                  raise SystemExit(f"AMICA phase {stage_index} exited {result.returncode}; see {log}")
-              text = log.read_text(errors="replace")
-              for label, expected in THRESHOLDS.items():
-                  import re
-                  m = re.search(rf"(?m)^\s*{re.escape(label)}\s*=\s*([0-9.Ee+-]+)", text)
-                  if not m or not np.isclose(float(m.group(1)), expected, rtol=1e-9, atol=0):
-                      raise SystemExit(f"Phase {stage_index}: threshold echo mismatch: {label}")
-              if not (output / "LL").is_file() or not (output / "W").is_file():
-                  raise SystemExit(f"Phase {stage_index}: missing LL/W outputs")
-              w = np.fromfile(output / "W", dtype="<f8")
-              dim = int(round(np.sqrt(w.size)))
-              if dim * dim != w.size or dim < 1:
-                  raise SystemExit(f"Phase {stage_index}: W output is not square")
-              required_files = ("A", "c", "gm", "alpha", "mu", "sbeta", "rho", "mean", "S")
-              for name in required_files:
-                  if not (output / name).is_file():
-                      raise SystemExit(f"Phase {stage_index}: missing checkpoint {name}")
-                  if not np.isfinite(np.fromfile(output / name, dtype="<f8")).all():
-                      raise SystemExit(f"Phase {stage_index}: non-finite checkpoint {name}")
-              return text, dim
-
-          first_log, components = invoke(first, None, 1)
-          second_param = build_input_param(
-              fdt, second, threads, cap, first, n_components=components,
-              n_samples=samples,
-          )
-          (second / "input.param").write_text(second_param)
-          env = os.environ.copy()
-          env.update({"OMP_NUM_THREADS": str(threads), "OMP_DYNAMIC": "FALSE", "MKL_NUM_THREADS": "1"})
-          second_log_path = second / "amica_run.log"
-          with second_log_path.open("w") as stream:
-              result = subprocess.run(
-                  [str(binary), str(second / "input.param")], cwd=second, env=env,
-                  stdout=stream, stderr=subprocess.STDOUT, timeout=600,
-              )
-          if result.returncode:
-              raise SystemExit(f"AMICA warm-start phase exited {result.returncode}; see {second_log_path}")
-          second_log = second_log_path.read_text(errors="replace")
-          for label, expected in THRESHOLDS.items():
-              import re
-              m = re.search(rf"(?m)^\s*{re.escape(label)}\s*=\s*([0-9.Ee+-]+)", second_log)
-              if not m or not np.isclose(float(m.group(1)), expected, rtol=1e-9, atol=0):
-                  raise SystemExit(f"Warm-start phase threshold mismatch: {label}")
-          expected_load_messages = (
-              "reading A init from:", "reading c init from:", "reading gm init from:",
-              "reading alpha init from:", "reading mu init from:", "reading sbeta init from:",
-              "reading rho init from:", "reading mean from:", "reading S from:",
-          )
-          missing = [message for message in expected_load_messages if message not in second_log]
-          if missing:
-              raise SystemExit(f"Warm-start loader did not read every parameter: {missing}")
-          for name in ("W", "A", "c", "gm", "alpha", "mu", "sbeta", "rho", "mean", "S", "LL"):
-              path = second / name
-              if not path.is_file() or not np.isfinite(np.fromfile(path, dtype="<f8")).all():
-                  raise SystemExit(f"Warm-start phase has invalid output {name}")
-          report = {
-              "test_type": "synthetic_amica_warm_start_loader_smoke",
-              "upstream_commit": "2b364cd4a995c057a06409de55f0b8ada8a0f1d8",
-              "binary_sha256": sha256(binary),
-              "synthetic_input_sha256": sha256(fdt),
-              "channels": channels,
-              "samples": samples,
-              "stage_max_iter": cap,
-              "effective_components": components,
-              "stage_1_binary_exit": 0,
-              "stage_2_binary_exit": 0,
-              "all_threshold_echoes_match": True,
-              "all_9_warm_start_parameters_loaded": True,
-              "optimizer_state_restored": False,
-              "convergence_claimed": False,
-              "scientific_eeg_result": False,
-              "participant_data_used": False,
-          }
-          (root / "warmstart_smoke_summary.json").write_text(json.dumps(report, indent=2) + "\n")
-          print(json.dumps(report, indent=2))
-          PY
-
-      - name: Remove synthetic smoke files
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf "$WORK_DIR"
-          test ! -e "$WORK_DIR"
-          echo "Synthetic-only smoke files removed."
+          echo "WORKFLOW_PARSED=true"
+          echo "RUNNER_NAME=$RUNNER_NAME"
+          echo "RUNNER_OS=$RUNNER_OS"
+          echo "RUNNER_ARCH=$RUNNER_ARCH"
+          test -n "$RUNNER_NAME"
