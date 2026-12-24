@@ -1,0 +1,40 @@
+name: Public runner resource probe
+
+on:
+  push:
+    paths:
+      - ".github/workflows/runner-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Report actual runner resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "RUNNER_OS=$RUNNER_OS"
+          echo "RUNNER_ARCH=$RUNNER_ARCH"
+          echo "--- CPU ---"
+          nproc
+          lscpu | sed -n '1,18p'
+          echo "--- MEMORY ---"
+          free -b
+          if [[ -r /sys/fs/cgroup/memory.max ]]; then
+            echo "cgroup_memory_max_bytes=$(cat /sys/fs/cgroup/memory.max)"
+          fi
+          if [[ -r /sys/fs/cgroup/memory.peak ]]; then
+            echo "cgroup_memory_peak_bytes=$(cat /sys/fs/cgroup/memory.peak)"
+          fi
+          echo "--- DISK ---"
+          df -h /
+          df -B1 --output=size,used,avail,pcent /
+          echo "--- PYTHON ---"
+          python3 --version || true
+          echo "--- END ---"
