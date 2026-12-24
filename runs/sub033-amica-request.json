@@ -1,11 +1,12 @@
 {
-  "request_id": "sub033-fullrecording-stage-009",
+  "request_id": "sub033-fullrecording-exact-optimizer-state-stage-001",
   "participant_id": "sub-033",
   "dataset_commit": "2b2929557878cbd1278c7ef5281f6f875b74152a",
   "amica_commit": "2b364cd4a995c057a06409de55f0b8ada8a0f1d8",
   "max_iterations_per_stage": 400,
   "runner": "public-github-hosted-ubuntu-latest",
-  "checkpoint_policy": "private-checkpoint-branch-only",
+  "checkpoint_policy": "private-checkpoint-branch-only; exact optimizer and Fortran RNG state; fixed total_iter_cap 100000; 400-iteration stages",
   "raw_eeg_transfer": false,
-  "prepared_fdt_transfer": false
+  "prepared_fdt_transfer": false,
+  "total_iteration_cap": 100000
 }
