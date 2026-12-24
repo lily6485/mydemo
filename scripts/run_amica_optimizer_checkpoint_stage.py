@@ -43,7 +43,7 @@ FLOAT_FILES = ("A", "W", "S", "mean", "c", "gm", "alpha", "mu", "sbeta", "rho", 
 
 
 def participant_seed(participant_id: str, dataset_commit: str = DATASET_COMMIT) -> int:
-    if not re.fullmatch(r"sub-\\d{3}", participant_id):
+    if not re.fullmatch(r"sub-\d{3}", participant_id):
         raise ValueError(f"Invalid BIDS participant ID: {participant_id}")
     digest = hashlib.sha256(
         f"amica-checkpoint-seed-v1|{participant_id}|{dataset_commit}".encode("ascii")
