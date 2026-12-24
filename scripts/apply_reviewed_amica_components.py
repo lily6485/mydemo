@@ -27,7 +27,7 @@ ALLOWED_REMOVE_DECISIONS = {
     "clearly ocular",
     "single-electrode and clearly distinguishable",
 }
-RETAIN_DECISION = "retain as EEG-like or other"
+RETAIN_DECISION = "retain as eeg-like or other"
 CHUNK_SAMPLES = 250_000
 
 
