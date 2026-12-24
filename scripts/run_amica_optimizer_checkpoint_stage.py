@@ -141,11 +141,20 @@ def compile_checkpoint_binary(
         logs.append({"command": command, "log": log.name, "log_sha256": sha256(log)})
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise FileNotFoundError(f"Checkpoint-capable AMICA binary was not created: {binary}")
+    compiler_version = subprocess.run(
+        [compiler, "--version"], check=True, capture_output=True, text=True
+    ).stdout.splitlines()[0]
+    linked_libraries = subprocess.run(
+        ["ldd", str(binary)], check=True, capture_output=True, text=True
+    ).stdout.strip().splitlines()
     return {
         "compiler": compiler,
+        "compiler_version": compiler_version,
         "flags": flags,
         "binary_bytes": binary.stat().st_size,
         "binary_sha256": sha256(binary),
+        "linked_libraries": linked_libraries,
+        "linked_libraries_sha256": hashlib.sha256("\\n".join(linked_libraries).encode()).hexdigest(),
         "compile_steps": logs,
     }
 
@@ -170,7 +179,7 @@ def parse_checkpoint_state(path: Path) -> dict[str, str]:
 
 
 def validate_previous_checkpoint(
-    indir: Path, participant_id: str, input_sha: str, total_cap: int
+    indir: Path, participant_id: str, input_sha: str, total_cap: int, n_channels: int
 ) -> tuple[int, dict[str, str]]:
     summary_path = indir / "amica_stage_summary.json"
     if not summary_path.is_file():
@@ -217,14 +226,51 @@ def validate_previous_checkpoint(
     rng_lines = rng_path.read_text(encoding="ascii").splitlines()
     if not rng_lines or int(rng_lines[0]) < 1 or len(rng_lines) != int(rng_lines[0]) + 1:
         raise ValueError("Malformed Fortran RNG checkpoint")
+    try:
+        rng_values = [int(value.strip()) for value in rng_lines[1:]]
+    except ValueError as exc:
+        raise ValueError("Fortran RNG checkpoint contains a non-integer state value") from exc
+    if any(value < 0 for value in rng_values):
+        raise ValueError("Fortran RNG checkpoint contains a negative state value")
     ll = np.fromfile(indir / "LL", dtype="<f8")
     completed = int(state["completed_iter"])
     if ll.size != total_cap or completed > total_cap:
         raise ValueError("Previous LL array is incompatible with the fixed total iteration cap")
+    if int(previous.get("cumulative_stage_iteration_count", -1)) != completed:
+        raise ValueError("Checkpoint state iteration does not match the archived cumulative counter")
+    if int(previous.get("optimizer_iteration_end", -1)) != completed:
+        raise ValueError("Checkpoint state iteration does not match archived optimizer_iteration_end")
+    if previous.get("optimizer_checkpoint_version") != 1:
+        raise ValueError("Unsupported exact optimizer checkpoint version")
+    if sorted(previous.get("optimizer_state_fields", [])) != sorted(CHECKPOINT_FIELDS):
+        raise ValueError("Archived optimizer state field set is incomplete")
     if not np.isfinite(ll[:completed]).all() or np.any(ll[:completed] == 0.0):
         raise ValueError("Previous LL prefix is non-finite or contains zeros")
     if np.any(ll[completed:] != 0.0):
         raise ValueError("Previous LL tail after completed_iter is not empty")
+    expected_sizes = {
+        "A": n_components*n_components*8, "W": n_components*n_components*8,
+        "S": n_channels*n_channels*8, "mean": n_channels*8,
+        "c": n_components*8, "gm": 8,
+        "alpha": 3*n_components*8, "mu": 3*n_components*8,
+        "sbeta": 3*n_components*8, "rho": 3*n_components*8,
+    }
+    for name, size in expected_sizes.items():
+        path = indir / name
+        if path.stat().st_size != size:
+            raise ValueError(f"Checkpoint array {name} has unexpected dimensions")
+        if not np.isfinite(np.fromfile(path,dtype="<f8")).all():
+            raise ValueError(f"Checkpoint array {name} contains non-finite values")
+    comp_list = indir / "comp_list"
+    if not comp_list.is_file() or comp_list.stat().st_size == 0:
+        raise ValueError("Checkpoint component list is missing or empty")
+    manifest_path = indir / "sha256_manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError("Checkpoint hash manifest is missing")
+    saved_hashes = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for name in (*expected_sizes.keys(), "LL", "comp_list", "checkpoint_state.txt", "checkpoint_rng_state.txt"):
+        if saved_hashes.get(name) != sha256(indir / name):
+            raise ValueError(f"Checkpoint SHA-256 validation failed for {name}")
     return n_components, state
 
 
@@ -325,7 +371,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         previous_total = 0
     else:
         n_components, state = validate_previous_checkpoint(
-            previous, participant_id, prep["amica_input_sha256"], args.total_iteration_cap
+            previous, participant_id, prep["amica_input_sha256"], args.total_iteration_cap,
+            input_info["n_channels"],
         )
         start_iter = int(state["completed_iter"])
         previous_summary = json.loads((previous / "amica_stage_summary.json").read_text())
@@ -353,6 +400,23 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     env["MKL_NUM_THREADS"] = "1"
     binary = build_dir / "amica17-checkpoint"
     build_info = compile_checkpoint_binary(patched_source, binary, args.compiler, env)
+    patched_source_hashes = {
+        name: sha256(patched_source / name)
+        for name in ("amica17.f90", "amica17_header.f90", "funmod2.f90", "vrda_gnu_compat.f90")
+        if (patched_source / name).is_file()
+    }
+    if previous is not None:
+        previous_summary = json.loads((previous / "amica_stage_summary.json").read_text(encoding="utf-8"))
+        if int(previous_summary.get("random_seed", -1)) != seed:
+            raise ValueError("Exact checkpoint participant seed mismatch")
+        if previous_summary.get("optimizer_binary_sha256") != build_info["binary_sha256"]:
+            raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
+        if previous_summary.get("patched_source_sha256") != patched_source_hashes:
+            raise ValueError("Exact checkpoint patched source fingerprint differs from this build")
+        if previous_summary.get("compiler_version") != build_info["compiler_version"]:
+            raise ValueError("Exact checkpoint compiler version differs from the previous stage")
+        if previous_summary.get("linked_libraries_sha256") != build_info["linked_libraries_sha256"]:
+            raise ValueError("Exact checkpoint linked library fingerprint differs from the previous stage")
 
     param = outdir / "input.param"
     param.write_text(
@@ -479,11 +543,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "optimizer_state_fields": sorted(CHECKPOINT_FIELDS),
         "optimizer_state_values": saved_state,
         "optimizer_binary_sha256": build_info["binary_sha256"],
-        "patched_source_sha256": {
-            name: sha256(patched_source / name)
-            for name in ("amica17.f90", "amica17_header.f90", "funmod2.f90", "vrda_gnu_compat.f90")
-            if (patched_source / name).is_file()
-        },
+        "compiler_version": build_info["compiler_version"],
+        "compile_flags": build_info["flags"],
+        "linked_libraries_sha256": build_info["linked_libraries_sha256"],
+        "patched_source_sha256": patched_source_hashes,
         "stop_reason": stop_reason,
         "convergence_criteria_met": converged,
         "fit_usable_for_component_review": False,
