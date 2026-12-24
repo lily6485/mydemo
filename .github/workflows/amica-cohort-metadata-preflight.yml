@@ -1,0 +1,48 @@
+name: Cohort-wide AMICA metadata preflight (no raw EEG download)
+
+on:
+  push:
+    branches:
+      - amica/sub033-fullrecording-phase1
+    paths:
+      - scripts/preflight_cohort_amica_metadata.py
+      - .github/workflows/amica-cohort-metadata-preflight.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amica-cohort-metadata-preflight
+  cancel-in-progress: false
+
+jobs:
+  inspect-bids-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the public execution repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+      - name: Install DataLad and git-annex
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y git-annex
+          python -m pip install --upgrade pip==26.3.1 datalad==1.8.0
+      - name: Clone and pin OpenNeuro metadata
+        run: |
+          set -euo pipefail
+          datalad clone https://github.com/OpenNeuroDatasets/ds003838.git "$RUNNER_TEMP/ds003838"
+          git -C "$RUNNER_TEMP/ds003838" checkout 2b2929557878cbd1278c7ef5281f6f875b74152a
+          test "$(git -C "$RUNNER_TEMP/ds003838" rev-parse HEAD)" = "2b2929557878cbd1278c7ef5281f6f875b74152a"
+      - name: Inspect all EEG-eligible participant metadata without fetching signals
+        run: |
+          python scripts/preflight_cohort_amica_metadata.py \
+            --dataset-root "$RUNNER_TEMP/ds003838" \
+            --expected-commit 2b2929557878cbd1278c7ef5281f6f875b74152a \
+            --out "$RUNNER_TEMP/cohort-amica-metadata-preflight.json"
+      - name: Clean dataset metadata checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ds003838" "$RUNNER_TEMP/cohort-amica-metadata-preflight.json"
