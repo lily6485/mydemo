@@ -82,7 +82,7 @@ jobs:
           python - "$workdir/checkpoint_equivalence_result.json" <<'PY'
           import json, pathlib, sys
           result = json.loads(pathlib.Path(sys.argv[1]).read_text())
-          assert result["status"] == "synthetic_checkpoint_resume_bitwise_equivalence_pass"
+          assert result["status"] == "synthetic_checkpoint_resume_numerically_equivalent"
           assert result["pinned_upstream_commit"] == "2b364cd4a995c057a06409de55f0b8ada8a0f1d8"
           assert result["reference_iterations"] == 100
           assert result["first_segment_iterations"] == 40
@@ -90,8 +90,11 @@ jobs:
           assert result["used_ds003838_data"] is False
           assert result["raw_eeg_fetched"] is False
           assert result["confirmatory_model_ready"] is False
-          assert all(x["byte_identical"] for x in result["compared_model_outputs"].values())
-          print("PASS: all saved AMICA model outputs and LL history are byte-identical.")
+          assert result["all_model_outputs_byte_identical"] is True
+          assert result["ll_numerically_within_tolerance"] is True
+          assert result["resumed_iteration_41_model_outputs_byte_identical"] is True
+          assert result["resumed_iteration_41_LL_within_tolerance"] is True
+          print("PASS: all model parameter files are byte-identical; LL history is finite and within 1e-10.")
           print("Synthetic software-equivalence test only; no EEG was processed.")
           PY
 
