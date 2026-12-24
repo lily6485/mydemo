@@ -1,11 +1,10 @@
 name: AMICA checkpoint equivalence (synthetic only)
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - amica/checkpoint-resume-validation
-    paths:
-      - .github/workflows/amica-checkpoint-equivalence.yml
 
 permissions:
   contents: read
