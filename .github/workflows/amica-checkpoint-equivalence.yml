@@ -1,0 +1,96 @@
+name: AMICA optimizer-state checkpoint equivalence (synthetic only)
+on:
+  push:
+    branches:
+      - amica/sub033-iterative-convergence
+    paths:
+      - runs/checkpoint-equivalence-request.json
+permissions:
+  contents: read
+jobs:
+  equivalence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned upstream AMICA source
+        uses: actions/checkout@v4
+        with:
+          repository: sccn/amica
+          ref: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+          path: amica-src
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+      - name: Install pinned compiler, MPI, BLAS and test runtime
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y gfortran libopenblas-dev openmpi-bin libopenmpi-dev
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install numpy==2.4.6
+          python -m pip check
+          mpifort --version
+          mpirun --version
+      - name: Run continuous-vs-resumed synthetic binary equivalence
+        env:
+          OMP_NUM_THREADS: "2"
+          OMP_DYNAMIC: "FALSE"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: |
+          set -euo pipefail
+          python scripts/test_amica_checkpoint_equivalence.py \
+            --upstream-source-dir "$GITHUB_WORKSPACE/amica-src" \
+            --work-dir "$RUNNER_TEMP/amica-checkpoint-equivalence" \
+            --compiler mpifort \
+            --threads 2
+          python - "$RUNNER_TEMP/amica-checkpoint-equivalence/checkpoint_equivalence_result.json" <<'PY'
+          import json, pathlib, sys
+          result=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          if result.get("status") != "synthetic_checkpoint_resume_numerically_equivalent":
+              raise SystemExit("Synthetic AMICA resume equivalence was not established")
+          if result.get("used_ds003838_data") is not False or result.get("raw_eeg_fetched") is not False:
+              raise SystemExit("Synthetic-only equivalence test unexpectedly used participant data")
+          if result.get("all_model_outputs_byte_identical") is not True:
+              raise SystemExit("AMICA model arrays differ between continuous and resumed runs")
+          if result.get("resumed_iteration_41_model_outputs_byte_identical") is not True:
+              raise SystemExit("First post-resume optimizer update differs from continuous reference")
+          print("AMICA_OPTIMIZER_STATE_RESUME_EQUIVALENCE=PASS")
+          print("MODEL_OUTPUTS_BYTE_IDENTICAL=true")
+          print("ITERATION_41_RESUME_BYTE_IDENTICAL=true")
+          print("LL_MAX_ABS_DIFFERENCE="+str(result.get("ll_max_abs_difference")))
+          PY
+      - name: Archive the synthetic equivalence report in private repository
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          git clone --quiet --single-branch --branch archive/public-runner-primary64-2026-12-24 \
+            "https://x-access-token:$GH_TOKEN@github.com/lily6485/cogsci2027-network-stability-13.git" \
+            "$RUNNER_TEMP/private-archive"
+          dest="archive/public-runner-primary64/validation/checkpoint-equivalence/run-$GITHUB_RUN_ID"
+          mkdir -p "$RUNNER_TEMP/private-archive/$dest"
+          cp "$RUNNER_TEMP/amica-checkpoint-equivalence/checkpoint_equivalence_result.json" \
+            "$RUNNER_TEMP/private-archive/$dest/"
+          python - "$RUNNER_TEMP/private-archive/$dest/provenance.json" <<'PY'
+          import json, os, pathlib, sys
+          d={
+            "public_repository":"lily6485/mydemo",
+            "public_workflow_run_id":int(os.environ["GITHUB_RUN_ID"]),
+            "public_workflow_sha":os.environ["GITHUB_SHA"],
+            "pinned_upstream_amica_commit":"2b364cd4a995c057a06409de55f0b8ada8a0f1d8",
+            "data_origin":"synthetic_only",
+            "participant_eeg_used":False,
+            "raw_eeg_transferred":False,
+            "prepared_fdt_transferred":False,
+            "private_actions_run":False
+          }
+          pathlib.Path(sys.argv[1]).write_text(json.dumps(d,indent=2)+"\n")
+          PY
+          git -C "$RUNNER_TEMP/private-archive" config user.name "Public-runner AMICA validation"
+          git -C "$RUNNER_TEMP/private-archive" config user.email "research-bot@example.invalid"
+          git -C "$RUNNER_TEMP/private-archive" add "$dest"
+          git -C "$RUNNER_TEMP/private-archive" commit -m "Archive synthetic AMICA optimizer-state equivalence result"
+          git -C "$RUNNER_TEMP/private-archive" push origin HEAD:archive/public-runner-primary64-2026-12-24
