@@ -1,0 +1,176 @@
+name: Continue exact-state AMICA only while a participant remains unconverged
+
+on:
+  workflow_run:
+    workflows:
+      - sub-033 full-recording AMICA convergence (public runner)
+      - Primary 64 full-recording AMICA cohort (public runners)
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  decide-and-dispatch:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'amica/sub033-iterative-convergence' &&
+      github.event.workflow_run.head_repository.full_name == 'lily6485/mydemo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      SOURCE_WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+      DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
+      AMICA_COMMIT: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+      AMICA_BRANCH: amica/sub033-iterative-convergence
+      GLOBAL_ITERATION_CAP: "100000"
+    steps:
+      - name: Check out the public cohort roster
+        uses: actions/checkout@v4
+        with:
+          ref: amica/sub033-iterative-convergence
+          persist-credentials: false
+
+      - name: Read private checkpoint summaries and dispatch only unfinished stages
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          owner = "lily6485"
+          public_repo = "mydemo"
+          private_repo = "cogsci2027-network-stability-13"
+          dataset_commit = os.environ["DATASET_COMMIT"]
+          amica_commit = os.environ["AMICA_COMMIT"]
+          cap = int(os.environ["GLOBAL_ITERATION_CAP"])
+          workflow_name = os.environ["SOURCE_WORKFLOW_NAME"]
+          private_token = os.environ["PRIVATE_REPO_TOKEN"]
+          dispatch_token = os.environ["GH_TOKEN"]
+          branch_ref = os.environ["AMICA_BRANCH"]
+
+          if not private_token or not dispatch_token:
+              raise SystemExit("Required GitHub tokens are unavailable.")
+
+          if workflow_name == "sub-033 full-recording AMICA convergence (public runner)":
+              participants = ["sub-033"]
+              workflow_file = "amica-sub033-iterative-convergence.yml"
+              checkpoint_branch = lambda pid: "checkpoints/sub033-amica-latest"
+          elif workflow_name == "Primary 64 full-recording AMICA cohort (public runners)":
+              roster = json.loads(Path("configs/primary_amica_cohort.json").read_text())
+              participants = [p for p in roster["primary_participants"] if p != "sub-033"]
+              workflow_file = "amica-primary64-cohort.yml"
+              checkpoint_branch = lambda pid: f"checkpoints/amica-{pid}"
+              if len(participants) != 63 or "sub-094" in participants:
+                  raise SystemExit("Primary-64 continuation roster is not the frozen 63-job request.")
+          else:
+              raise SystemExit(f"Unexpected workflow completion: {workflow_name}")
+
+          unfinished = []
+          converged = []
+          exhausted = []
+          summaries = {}
+
+          for participant in participants:
+              branch = checkpoint_branch(participant)
+              path = "amica_checkpoint/amica_stage_summary.json"
+              query = urllib.parse.urlencode({"ref": branch})
+              url = f"https://api.github.com/repos/{owner}/{private_repo}/contents/{path}?{query}"
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "Authorization": f"Bearer {private_token}",
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      item = json.load(response)
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit(
+                      f"{participant}: could not read private checkpoint summary on {branch} "
+                      f"(HTTP {exc.code}); refusing to silently skip this participant."
+                  ) from exc
+
+              if item.get("encoding") != "base64" or not item.get("content"):
+                  raise SystemExit(f"{participant}: private checkpoint summary is not a base64 file.")
+              summary = json.loads(base64.b64decode(item["content"]).decode("utf-8"))
+              if summary.get("participant_id") != participant:
+                  raise SystemExit(f"{participant}: checkpoint participant ID mismatch.")
+              if summary.get("dataset_git_commit") != dataset_commit:
+                  raise SystemExit(f"{participant}: dataset snapshot mismatch.")
+              if summary.get("upstream_amica_commit") != amica_commit:
+                  raise SystemExit(f"{participant}: AMICA source pin mismatch.")
+              if summary.get("full_recording") is not True:
+                  raise SystemExit(f"{participant}: refusing a non-full-recording checkpoint.")
+
+              summaries[participant] = summary
+              if summary.get("convergence_criteria_met") is True:
+                  converged.append(participant)
+                  continue
+
+              if summary.get("optimizer_checkpoint_mode") != "exact_state_v1":
+                  raise SystemExit(
+                      f"{participant}: non-converged checkpoint is not an exact optimizer/RNG state; "
+                      "refusing an inexact continuation."
+                  )
+              completed = int(summary.get("optimizer_iteration_end", 0))
+              participant_cap = int(summary.get("total_iteration_cap", 0))
+              if participant_cap != cap:
+                  raise SystemExit(f"{participant}: global iteration cap changed between stages.")
+              if completed >= cap:
+                  exhausted.append(participant)
+              else:
+                  unfinished.append(participant)
+
+          print(f"PARTICIPANTS_CHECKED={len(participants)}")
+          print(f"ALREADY_CONVERGED={len(converged)}")
+          print(f"NEED_EXACT_STATE_CONTINUATION={len(unfinished)}")
+          print(f"GLOBAL_CAP_EXHAUSTED={len(exhausted)}")
+          print("CONVERGED_IDS=" + ",".join(converged))
+          print("UNFINISHED_IDS=" + ",".join(unfinished))
+          print("CAP_EXHAUSTED_IDS=" + ",".join(exhausted))
+
+          if exhausted:
+              raise SystemExit(
+                  "One or more full-recording fits reached the 100,000-iteration cap without convergence. "
+                  "Automatic continuation is stopped; do not treat these fits as usable."
+              )
+
+          if not unfinished:
+              print("ALL_PARTICIPANTS_CONVERGED=true")
+              sys.exit(0)
+
+          api = (
+              f"https://api.github.com/repos/{owner}/{public_repo}/actions/workflows/"
+              f"{workflow_file}/dispatches"
+          )
+          body = json.dumps({"ref": branch_ref}).encode("utf-8")
+          dispatch = urllib.request.Request(
+              api,
+              data=body,
+              method="POST",
+              headers={
+                  "Authorization": f"Bearer {dispatch_token}",
+                  "Accept": "application/vnd.github+json",
+                  "Content-Type": "application/json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              },
+          )
+          with urllib.request.urlopen(dispatch, timeout=30) as response:
+              if response.status not in (201, 204):
+                  raise SystemExit(f"Workflow dispatch returned HTTP {response.status}.")
+          print(f"NEXT_EXACT_STATE_STAGE_DISPATCHED={workflow_file}")
+          print(f"NEXT_STAGE_UNFINISHED_COUNT={len(unfinished)}")
+          PY
