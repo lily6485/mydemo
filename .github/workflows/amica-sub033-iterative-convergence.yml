@@ -1,8 +1,10 @@
 name: sub-033 full-recording AMICA convergence (public runner)
 on:
   push:
-    branches: [amica/sub033-iterative-convergence]
-    paths: [runs/sub033-amica-request.json]
+    branches:
+      - amica/sub033-iterative-convergence
+    paths:
+      - runs/sub033-amica-request.json
 permissions:
   contents: read
 concurrency:
@@ -15,11 +17,15 @@ jobs:
     env:
       DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
       AMICA_COMMIT: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
-      DATASET_ROOT: ${{ runner.temp }}/ds003838
-      PREP_DIR: ${{ runner.temp }}/sub033-preprocessed
-      RUN_DIR: ${{ runner.temp }}/sub033-amica-run
       PRIVATE_CHECKPOINT_BRANCH: checkpoints/sub033-amica-latest
     steps:
+      - name: Define temporary run directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "DATASET_ROOT=$RUNNER_TEMP/ds003838" >> "$GITHUB_ENV"
+          echo "PREP_DIR=$RUNNER_TEMP/sub033-preprocessed" >> "$GITHUB_ENV"
+          echo "RUN_DIR=$RUNNER_TEMP/sub033-amica-run" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - name: Checkout private results
         uses: actions/checkout@v4
