@@ -30,6 +30,36 @@ jobs:
           ref: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
           path: amica-src
 
+      - name: Install official Intel MPI and OpenMP runtime libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y gpg-agent wget
+          wget -qO- https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB \
+            | gpg --dearmor \
+            | sudo tee /usr/share/keyrings/oneapi-archive-keyring.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main" \
+            | sudo tee /etc/apt/sources.list.d/oneAPI.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y intel-oneapi-runtime-mpi intel-oneapi-runtime-openmp
+          mpi_lib_dir="$(dirname "$(find /opt/intel/oneapi -type f -name 'libmpi.so.12' -print -quit)")"
+          mpifort_lib_dir="$(dirname "$(find /opt/intel/oneapi -type f -name 'libmpifort.so.12' -print -quit)")"
+          openmp_lib_dir="$(dirname "$(find /opt/intel/oneapi -type f -name 'libiomp5.so' -print -quit)")"
+          for path in "$mpi_lib_dir" "$mpifort_lib_dir" "$openmp_lib_dir"; do
+            if [[ -z "$path" || "$path" == "." || ! -d "$path" ]]; then
+              echo "::error::Could not locate an Intel oneAPI runtime library directory."
+              exit 1
+            fi
+          done
+          echo "LD_LIBRARY_PATH=$mpi_lib_dir:$mpifort_lib_dir:$openmp_lib_dir:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+          {
+            dpkg-query -W -f='${Package}=${Version}\n' intel-oneapi-runtime-mpi intel-oneapi-runtime-openmp
+            printf 'MPI_LIBRARY_DIR=%s\nMPIFORT_LIBRARY_DIR=%s\nOPENMP_LIBRARY_DIR=%s\n' \
+              "$mpi_lib_dir" "$mpifort_lib_dir" "$openmp_lib_dir"
+          } | tee intel-runtime-versions.txt
+          sudo ldconfig
+
       - name: Verify the upstream AMICA binary before fetching EEG
         shell: bash
         run: |
@@ -38,7 +68,7 @@ jobs:
           chmod +x amica-src/amica17nsg
           git -C amica-src rev-parse HEAD | tee amica-source-commit.txt
           file amica-src/amica17nsg | tee amica-binary-file.txt
-          (ldd amica-src/amica17nsg || true) | tee amica-binary-ldd.txt
+          ldd amica-src/amica17nsg | tee amica-binary-ldd.txt
           if grep -q "not found" amica-binary-ldd.txt; then
             echo "::error::Pinned upstream AMICA binary has unresolved shared-library dependencies."
             exit 1
@@ -208,8 +238,12 @@ jobs:
               "pcadb": 30.0, "byte_size": 4, "doscaling": 1,
               "scalestep": 1,
           }
+          parameter_text = "\\n".join(f"{k} {v}" for k, v in params.items()) + "\\n"
           param_path = output / "amica_input_parameters.txt"
-          param_path.write_text("\n".join(f"{k} {v}" for k, v in params.items()) + "\n")
+          param_path.write_text(parameter_text)
+          # AMICA reads the parameter file from its fit directory; the
+          # separate provenance copy above is retained for auditability.
+          (fit_dir / "input.param").write_text(parameter_text)
           preparation = {
               "participant_id": "sub-033",
               "dataset_snapshot": "1.0.6",
