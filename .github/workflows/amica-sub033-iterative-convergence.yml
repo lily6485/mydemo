@@ -102,7 +102,7 @@ jobs:
           print("FULL_RECORDING_PREPROCESSING_VALIDATED=true")
           print("AMICA_INPUT_SHA256="+d["amica_input_sha256"])
           PY
-      - name: Create runtime manifest and run one 2,500-iteration stage
+      - name: Create runtime manifest and run a 400-iteration stage
         run: |
           set -euo pipefail
           mkdir -p "$RUN_DIR"
@@ -166,8 +166,23 @@ jobs:
           git -C previous-checkpoint add -f amica_checkpoint
           git -C previous-checkpoint commit -m "Advance private AMICA checkpoint to run $GITHUB_RUN_ID"
           git -C previous-checkpoint push origin "HEAD:refs/heads/$PRIVATE_CHECKPOINT_BRANCH"
-      - name: Confirm no raw payload was staged
+      - name: Confirm no raw payload was transferred
         if: always()
         run: |
-          echo "Raw EEG and prepared FDT remain only on this ephemeral public runner."
-          echo "No Actions artifacts are uploaded; GitHub destroys the hosted runner after this job."
+          echo "Raw EEG and prepared FDT were never copied to the private repository."
+          echo "No Actions artifacts were uploaded."
+
+      - name: Remove all temporary participant-derived data from public runner
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -d "$DATASET_ROOT" ]]; then
+            datalad -C "$DATASET_ROOT" drop --what all --reckless availability >/dev/null 2>&1 || true
+          fi
+          chmod -R u+rwX "$DATASET_ROOT" "$PREP_DIR" "$RUN_DIR" 2>/dev/null || true
+          rm -rf "$DATASET_ROOT" "$PREP_DIR" "$RUN_DIR"
+          test ! -e "$DATASET_ROOT"
+          test ! -e "$PREP_DIR"
+          test ! -e "$RUN_DIR"
+          echo "TEMPORARY_PARTICIPANT_DATA_REMOVED=true"
