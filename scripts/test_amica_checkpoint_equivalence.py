@@ -18,6 +18,8 @@ from typing import Any
 
 import numpy as np
 
+from scripts.run_amica_optimizer_checkpoint_stage import patch_initial_random_seed
+
 from patch_amica_checkpoint_support import apply_patch
 
 FLOAT_FILES = ("A", "W", "S", "mean", "c", "gm", "alpha", "mu", "sbeta", "rho", "LL")
@@ -356,10 +358,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     patched_src = work / "patched-src"
     apply_patch(upstream, patched_src)
 
-    # Apply the same compile-portability shim to the reference and resumed
-    # builds. This is only for the fix_init=1 synthetic software test.
-    apply_gfortran_test_seed_compat(baseline_src)
-    apply_gfortran_test_seed_compat(patched_src)
+    # Apply the production deterministic full-length Fortran seed patch to
+    # both builds. A fixed synthetic-test seed makes the uninterrupted baseline
+    # and checkpointed binary directly comparable; participant jobs derive
+    # their own stable seed from participant ID and the pinned dataset commit.
+    production_test_seed = 20261224
+    patch_initial_random_seed(baseline_src, production_test_seed)
+    patch_initial_random_seed(patched_src, production_test_seed)
 
     env = os.environ.copy()
     env.update({
