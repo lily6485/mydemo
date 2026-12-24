@@ -20,9 +20,9 @@ jobs:
     timeout-minutes: 45
     env:
       DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
-      DATASET_ROOT: ${{ runner.temp }}/ds003838
-      AUDIT_DIR: ${{ runner.temp }}/dataset-audit
-      OUTPUT_DIR: ${{ runner.temp }}/behavior-secondary-output
+      DATASET_ROOT: ${{ github.workspace }}/../../_temp/ds003838
+      AUDIT_DIR: ${{ github.workspace }}/../../_temp/dataset-audit
+      OUTPUT_DIR: ${{ github.workspace }}/../../_temp/behavior-secondary-output
       RESEARCH_REF: docs/participant-batching-no-runner-gate
       PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
 
