@@ -91,6 +91,7 @@ def test_generic_preparer_reads_self_contained_set_and_emits_full_fdt(tmp_path, 
     assert metadata["n_samples"] == 100
     assert metadata["recording_duration_seconds"] == 0.1
     assert metadata["source_data_storage_mode"] == "eeglab_set_self_contained"
+    assert metadata["source_set_file"] == f"{participant}_task-memory_eeg.set"
     assert metadata["source_fdt_file"] is None
     assert metadata["source_fdt_sha256"] is None
     assert metadata["amica_input_units"] == "microV"
@@ -159,5 +160,36 @@ def test_generic_preparer_accepts_git_annex_symlink_with_bids_filename(tmp_path,
         prep.DATASET_COMMIT,
     )
     assert metadata["participant_id"] == participant
+    assert metadata["source_set_file"] == f"{participant}_task-memory_eeg.set"
+    assert metadata["source_data_storage_mode"] == "eeglab_set_self_contained"
     assert (output / "amica_preprocessed_input.fdt").stat().st_size == 63 * 100 * 4
+    assert raw.closed is True
+
+
+def test_generic_preparer_finds_external_fdt_via_original_bids_symlink(tmp_path, monkeypatch):
+    participant = "sub-039"
+    dataset_root = tmp_path / "ds003838"
+    set_file, sidecar, channels = make_source_tree(dataset_root, participant)
+    annex_dir = dataset_root / ".git" / "annex" / "objects" / "ef" / "gh" / "fdt-key"
+    annex_dir.mkdir(parents=True)
+    annex_fdt = annex_dir / "fdt-key.fdt"
+    annex_fdt.write_bytes(b"synthetic-external-fdt")
+    source_fdt = set_file.with_suffix(".fdt")
+    source_fdt.symlink_to(annex_fdt)
+    raw = FakeRaw([f"E{index:02d}" for index in range(63)], n_samples=100)
+    monkeypatch.setattr(prep.mne.io, "read_raw_eeglab", lambda *a, **k: raw)
+    monkeypatch.setattr(
+        prep.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(args=a[0], returncode=0, stdout=prep.DATASET_COMMIT),
+    )
+    output = tmp_path / "derived" / participant
+    metadata = prep.prepare(
+        set_file, sidecar, channels, output, dataset_root,
+        prep.DATASET_COMMIT, participant_id=participant,
+    )
+    assert metadata["source_set_file"] == f"{participant}_task-memory_eeg.set"
+    assert metadata["source_data_storage_mode"] == "external_fdt"
+    assert metadata["source_fdt_file"] == f"{participant}_task-memory_eeg.fdt"
+    assert metadata["source_fdt_sha256"] is not None
     assert raw.closed is True
