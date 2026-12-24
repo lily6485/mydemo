@@ -159,7 +159,10 @@ jobs:
           datalad clone https://github.com/OpenNeuroDatasets/ds003838.git "$DATASET_ROOT"
           git -C "$DATASET_ROOT" checkout "$DATASET_COMMIT"
           test "$(git -C "$DATASET_ROOT" rev-parse HEAD)" = "$DATASET_COMMIT"
-          datalad -C "$DATASET_ROOT" get "$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.set" "$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.json" "$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_channels.tsv"
+          datalad get \
+            "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.set" \
+            "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.json" \
+            "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_channels.tsv"
           test -s "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.set"
           test -s "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.json"
           test ! -e "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.fdt"
