@@ -132,3 +132,32 @@ def test_generic_preparer_infers_participant_and_rejects_nonpinned_snapshot(tmp_
             set_file, sidecar, channels, tmp_path / "derived" / participant,
             dataset_root, prep.DATASET_COMMIT,
         )
+
+
+def test_generic_preparer_accepts_git_annex_symlink_with_bids_filename(tmp_path, monkeypatch):
+    participant = "sub-040"
+    dataset_root = tmp_path / "ds003838"
+    set_file, sidecar, channels = make_source_tree(dataset_root, participant)
+    annex_object = (
+        dataset_root / ".git" / "annex" / "objects" / "ab" / "cd" / "object-key" / "object-key.set"
+    )
+    annex_object.parent.mkdir(parents=True)
+    annex_object.write_bytes(b"synthetic-annex-object")
+    set_file.unlink()
+    set_file.symlink_to(annex_object)
+
+    raw = FakeRaw([f"E{index:02d}" for index in range(63)], n_samples=100)
+    monkeypatch.setattr(prep.mne.io, "read_raw_eeglab", lambda *a, **k: raw)
+    monkeypatch.setattr(
+        prep.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(args=a[0], returncode=0, stdout=prep.DATASET_COMMIT),
+    )
+    output = tmp_path / "derived" / participant
+    metadata = prep.prepare(
+        set_file, sidecar, channels, output, dataset_root,
+        prep.DATASET_COMMIT,
+    )
+    assert metadata["participant_id"] == participant
+    assert (output / "amica_preprocessed_input.fdt").stat().st_size == 63 * 100 * 4
+    assert raw.closed is True
