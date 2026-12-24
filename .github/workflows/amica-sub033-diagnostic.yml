@@ -43,9 +43,9 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/oneAPI.list >/dev/null
           sudo apt-get update -qq
           sudo apt-get install -y intel-oneapi-runtime-mpi intel-oneapi-runtime-openmp
-          mpi_lib_dir="$(dirname "$(find /opt/intel/oneapi -type f -name 'libmpi.so.12' -print -quit)")"
-          mpifort_lib_dir="$(dirname "$(find /opt/intel/oneapi -type f -name 'libmpifort.so.12' -print -quit)")"
-          openmp_lib_dir="$(dirname "$(find /opt/intel/oneapi -type f -name 'libiomp5.so' -print -quit)")"
+          mpi_lib_dir="$(dirname "$(find -L /opt/intel/oneapi -name 'libmpi.so.12' -print -quit)")"
+          mpifort_lib_dir="$(dirname "$(find -L /opt/intel/oneapi -name 'libmpifort.so.12' -print -quit)")"
+          openmp_lib_dir="$(dirname "$(find -L /opt/intel/oneapi -name 'libiomp5.so' -print -quit)")"
           for path in "$mpi_lib_dir" "$mpifort_lib_dir" "$openmp_lib_dir"; do
             if [[ -z "$path" || "$path" == "." || ! -d "$path" ]]; then
               echo "::error::Could not locate an Intel oneAPI runtime library directory."
