@@ -1,0 +1,58 @@
+name: Cohort-generic AMICA preparation and stage-runner tests
+
+on:
+  push:
+    branches:
+      - amica/cohort-runner-refactor
+    paths:
+      - .github/workflows/amica-cohort-runner-tests.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amica-cohort-runner-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test-private-cohort-runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out public execution repository
+        uses: actions/checkout@v4
+
+      - name: Check out private cohort preparation and AMICA runner
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: docs/participant-batching-no-runner-gate
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: research-source
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Install pinned preparation and test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install \
+            numpy==2.4.6 \
+            scipy==1.17.1 \
+            mne==1.13.2 \
+            pymatreader==1.3.2 \
+            pytest==9.1.0
+          python -m pip check
+
+      - name: Test full-recording preparation and generic AMICA phase runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd research-source
+          python -m pytest -q \
+            tests/test_amica_binary_stage.py \
+            tests/test_prepare_fullrecording_amica_input.py
