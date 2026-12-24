@@ -286,7 +286,10 @@ def compare_outputs(
         all_finite = None
         first_nonfinite_reference = None
         first_nonfinite_resumed = None
-        if not exact and name in FLOAT_FILES:
+        if name in FLOAT_FILES:
+            # Always inspect floating-point payloads, including byte-identical
+            # files, so exact equality still records finiteness and a numeric
+            # absolute difference of zero rather than leaving null metrics.
             x = np.fromfile(a, dtype="<f8")
             y = np.fromfile(b, dtype="<f8")
             if x.shape == y.shape:
