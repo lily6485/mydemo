@@ -1,5 +1,5 @@
 {
-  "request_id": "amica-exact-optimizer-resume-v3-production-seed-and-runner-tests",
+  "request_id": "amica-exact-optimizer-resume-v4-import-path-fixed",
   "data_origin": "synthetic_only",
   "run_continuous_reference": true,
   "run_checkpointed_segments": [
@@ -13,5 +13,5 @@
   "participant_eeg": false,
   "raw_eeg_transfer": false,
   "prepared_fdt_transfer": false,
-  "reason_for_rerun": "Production exact-state runner is now unit-tested; equivalence test uses the same deterministic full-length Fortran seed patch as participant jobs and logs restored RNG state."
+  "reason_for_rerun": "The prior synthetic run passed exact-state unit tests and runner --help, then the test driver failed to import the public scripts namespace. The test driver now inserts the public repository root before imports."
 }
