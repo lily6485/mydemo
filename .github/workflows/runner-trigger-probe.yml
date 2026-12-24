@@ -1,4 +1,5 @@
 name: AMICA checkpoint equivalence (synthetic only)
+# Retry with GNU intrinsic vector-math compatibility routines added to both builds.
 # Re-run after adding the GNU Fortran 15 test-only seed compatibility shim.
 
 on:
