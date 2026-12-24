@@ -111,7 +111,7 @@ jobs:
           p=pathlib.Path(sys.argv[1]); o=pathlib.Path(sys.argv[2])
           o.write_text(json.dumps({"upstream_commit":sys.argv[3],"model_or_estimator_changed":False,"declared_settings_changed":False,"files":[{"path":p.name,"bytes":p.stat().st_size,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()}]},indent=2))
           PY
-          args=(--fdt "$PREP_DIR/amica_preprocessed_input.fdt" --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" --binary "$GITHUB_WORKSPACE/amica-src/amica17nsg" --runtime-manifest "$RUN_DIR/runtime.json" --output-dir "$RUN_DIR/stage" --threads 4 --max-iter 2500)
+          args=(--fdt "$PREP_DIR/amica_preprocessed_input.fdt" --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" --binary "$GITHUB_WORKSPACE/amica-src/amica17nsg" --runtime-manifest "$RUN_DIR/runtime.json" --output-dir "$RUN_DIR/stage" --threads 4 --max-iter 400)
           if [[ -s previous-checkpoint/amica_checkpoint/amica_stage_summary.json ]]; then
             args+=(--indir "$GITHUB_WORKSPACE/previous-checkpoint/amica_checkpoint")
             echo "WARM_START_SOURCE=private-checkpoints/sub033-amica-latest"
