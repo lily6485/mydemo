@@ -146,7 +146,7 @@ jobs:
         run: |
           set -euo pipefail
           if git -C checkpoint-repo ls-remote --exit-code --heads origin "refs/heads/$CHECKPOINT_BRANCH" >/dev/null 2>&1; then
-            git -C checkpoint-repo fetch origin "$CHECKPOINT_BRANCH"
+            git -C checkpoint-repo fetch origin "refs/heads/$CHECKPOINT_BRANCH:refs/remotes/origin/$CHECKPOINT_BRANCH"
             git -C checkpoint-repo switch -C "$CHECKPOINT_BRANCH" "origin/$CHECKPOINT_BRANCH"
           else
             git -C checkpoint-repo switch -c "$CHECKPOINT_BRANCH"
