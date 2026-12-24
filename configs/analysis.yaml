@@ -1,0 +1,94 @@
+project: cogsci2027-network-stability
+status: provisional_pre_registration_not_frozen
+dataset:
+  accession: ds003838
+  version: 1.0.6
+  expected_behavior_participants: 86
+  expected_eeg_participants: 65
+  trials_per_block: 18
+  memory_trials_per_block: 12
+  passive_trials_per_block: 6
+  expected_complete_blocks: 9
+  sensitivity_complete_blocks: 8
+
+behavior:
+  recall_score_source: partialScore
+  trial_recall_rate: "partialScore / sequence_length"
+  half_level_aggregation: equal_weight_mean_across_sequence_lengths
+  transcription_role: audit_only_missing_transcriptions_not_imputed
+  outcome_definition_status: development_choice_not_frozen
+
+signals:
+  reader: mne.io.read_raw_eeglab
+  expected_sampling_rate_hz: 1000
+  expected_eeg_channels: 63
+  expected_reference: FCz
+  expected_ground: Fpz
+  line_frequency_hz: 50
+  bandpass_hz: [1.0, 45.0]  # Source-paper filter. Average reference and CSD are implemented; AMICA and visual artifact decisions remain absent.
+  theta_band_hz: [4.0, 7.0]
+  epoch_seconds_from_item_onset: [0.1, 1.9]
+  theta_power_column: theta_power_db
+  theta_power_reference: "candidate mean memory-epoch 4-7 Hz Welch power in dB of squared CSD units; development definition not frozen"
+  connectivity_method: wpli2_debiased
+  common_item_positions: [1, 2, 3, 4, 5]
+  channel_policy: common_named_channels_only_no_interpolation_for_inference
+  spatial_template_scope: outer_training_fold_required  # Global metadata intersection is development-only.
+  artifact_rejection: null  # Source paper visually rejected residual artifacts; this project must reproduce/log this before confirmation.
+  bad_channel_review: manual_log_required  # channels.tsv in this release has no bad-status field.
+
+sampling:
+  # Each block has 4 memory trials and 2 passive trials per sequence length.
+  # Use 2 trials per length in each condition so the block-level network estimates
+  # have the same number of item epochs across memory and passive listening.
+  memory_trials_per_length_per_block: 2
+  min_common_epochs_per_block_condition: null  # Must be set from development QC/simulation before extraction.
+  passive_trials_per_length_per_block: 2
+  sampling_seed: 20271223
+  selection: deterministic_without_replacement
+  status: development_choice_not_frozen
+  note: "Two memory trials per list length are sampled to match the two passive trials; freeze after development QC, not after inspecting model outcomes."
+
+splits:
+  # Primary nine-block cohort. Odd/even uses every complete block; front/back
+  # omits only the central block 5 to form two four-block halves.
+  nine_block:
+    odd_even:
+      half_a: [1, 3, 5, 7, 9]
+      half_b: [2, 4, 6, 8]
+      unused_blocks: []
+    front_back:
+      half_a: [1, 2, 3, 4]
+      half_b: [6, 7, 8, 9]
+      unused_blocks: [5]
+  # Eight-block sensitivity participant (sub-094); both splits use all blocks.
+  eight_block_sensitivity:
+    odd_even:
+      half_a: [1, 3, 5, 7]
+      half_b: [2, 4, 6, 8]
+      unused_blocks: []
+    front_back:
+      half_a: [1, 2, 3, 4]
+      half_b: [5, 6, 7, 8]
+      unused_blocks: []
+  reciprocal_directions: [A_to_B, B_to_A]
+
+models:
+  primary_metric: delta_r2_out_of_subject
+  outer_folds: 5
+  inner_folds: 4
+  ridge_alphas: [0.01, 0.1, 1.0, 10.0, 100.0]
+  bootstrap_replicates: 2000
+  bootstrap_ci: 0.95
+  group_key: participant_id
+  baseline_covariates:
+    - theta_power_db
+    - bad_channel_count
+    - valid_epoch_count
+    - resting_signal_quality
+  core_predictor: memory_network_stability_fisher_z
+  negative_control_predictor: passive_network_stability_fisher_z
+
+power_simulation:
+  minimum_relevant_delta_r2: null  # Must be justified before simulation; never tuned on the test set.
+  replicates_per_scenario: 500

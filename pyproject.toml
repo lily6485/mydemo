@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cogsci2027-network-stability"
+version = "0.1.0"
+description = "Reproducible EEG network stability and serial recall analysis for CogSci 2027"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "pandas>=2.0", "scipy>=1.10", "scikit-learn>=1.3", "PyYAML>=6.0", "mne>=1.6", "pymatreader>=1.3", "h5py>=3.10", "mne-connectivity>=0.7", "matplotlib>=3.7", "pyprep>=0.6,<0.11"]
+
+[project.optional-dependencies]
+test = ["pytest>=8.0", "ruff>=0.5"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
