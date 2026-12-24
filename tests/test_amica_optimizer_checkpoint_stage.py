@@ -8,12 +8,17 @@ import pytest
 from scripts.run_amica_optimizer_checkpoint_stage import (
     AMICA_COMMIT,
     DATASET_COMMIT,
+    TOTAL_ITERATION_CAP_DEFAULT,
     build_input_param,
     parse_checkpoint_state,
     participant_seed,
     patch_initial_random_seed,
     validate_previous_checkpoint,
 )
+
+def test_total_iteration_cap_allows_long_convergence_runs():
+    assert TOTAL_ITERATION_CAP_DEFAULT == 100_000
+
 
 def test_participant_seed_is_stable_and_subject_specific():
     assert participant_seed("sub-033") == participant_seed("sub-033")
