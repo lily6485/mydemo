@@ -1,0 +1,299 @@
+name: Cohort-generic full-recording AMICA pilot
+
+on:
+  push:
+    branches:
+      - amica/cohort-matrix-pilot
+    paths:
+      - runs/amica-cohort-request.json
+      - .github/workflows/amica-cohort-matrix-pilot.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amica-cohort-matrix-pilot-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      participants: ${{ steps.roster.outputs.participants }}
+      max_iter: ${{ steps.roster.outputs.max_iter }}
+      threads: ${{ steps.roster.outputs.threads }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: docs/participant-batching-no-runner-gate
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: research-source
+      - id: roster
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - runs/amica-cohort-request.json research-source/configs/primary_amica_cohort.json <<'PY' >> "$GITHUB_OUTPUT"
+          import json, pathlib, sys
+          req=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          roster=json.loads(pathlib.Path(sys.argv[2]).read_text())
+          allowed=set(roster["primary_participants"])
+          ids=req["participants"]
+          if not isinstance(ids,list) or not ids or len(ids)!=len(set(ids)):
+              raise SystemExit("Participant request must be a non-empty unique list.")
+          if not set(ids).issubset(allowed) or "sub-094" in ids:
+              raise SystemExit("Request includes a participant outside the frozen primary 64.")
+          if req.get("dataset_git_commit") != roster["dataset_git_commit"]:
+              raise SystemExit("Dataset commit mismatch.")
+          iters=int(req.get("max_iter_per_stage",100)); threads=int(req.get("threads",4))
+          if iters<1 or iters>400 or threads<1 or threads>4:
+              raise SystemExit("Iteration/threads setting outside safe pilot bounds.")
+          print("participants="+json.dumps(ids,separators=(",",":")))
+          print("max_iter="+str(iters))
+          print("threads="+str(threads))
+          print("ROSTER_VALIDATED=true")
+          PY
+
+  amica:
+    needs: matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        participant: ${{ fromJson(needs.matrix.outputs.participants) }}
+    env:
+      DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
+      AMICA_COMMIT: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+      PARTICIPANT: ${{ matrix.participant }}
+      MAX_ITER: ${{ needs.matrix.outputs.max_iter }}
+      AMICA_THREADS: ${{ needs.matrix.outputs.threads }}
+      DATASET_ROOT: ${{ github.workspace }}/../../_temp/${{ matrix.participant }}-ds003838
+      PREP_DIR: ${{ github.workspace }}/../../_temp/${{ matrix.participant }}-prep
+      RUN_DIR: ${{ github.workspace }}/../../_temp/${{ matrix.participant }}-amica
+      CHECKPOINT_BRANCH: checkpoints/${{ matrix.participant }}-amica-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: docs/participant-batching-no-runner-gate
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: research-source
+      - uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: main
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: checkpoint-repo
+      - uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: main
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private-results
+      - uses: actions/checkout@v4
+        with:
+          repository: sccn/amica
+          ref: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+          path: amica-src
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Install pinned DataLad MNE and Intel runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y git-annex=10.20251029-1ubuntu1 gpg-agent wget
+          wget -qO- https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB | gpg --dearmor | sudo tee /usr/share/keyrings/oneapi-archive-keyring.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main" | sudo tee /etc/apt/sources.list.d/oneAPI.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y intel-oneapi-runtime-mpi intel-oneapi-runtime-openmp
+          mpi="$(dirname "$(find -L /opt/intel/oneapi -name libmpi.so.12 -print -quit)")"
+          mpifort="$(dirname "$(find -L /opt/intel/oneapi -name libmpifort.so.12 -print -quit)")"
+          omp="$(dirname "$(find -L /opt/intel/oneapi -name libiomp5.so -print -quit)")"
+          echo "LD_LIBRARY_PATH=$mpi:$mpifort:$omp:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install datalad==1.8.0 numpy==2.4.6 scipy==1.17.1 mne==1.13.2 pymatreader==1.3.2 matplotlib==3.10.8
+          python -m pip check
+          git config --global user.name "Public-runner cohort AMICA"
+          git config --global user.email "research-bot@example.invalid"
+          sudo ldconfig
+
+      - name: Verify pinned binary and private write permission
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git -C amica-src rev-parse HEAD)" = "$AMICA_COMMIT"
+          chmod +x amica-src/amica17nsg
+          ldd amica-src/amica17nsg | tee "$RUNNER_TEMP/amica-ldd.txt"
+          ! grep -q "not found" "$RUNNER_TEMP/amica-ldd.txt"
+          python - <<'PY'
+          import json,os,urllib.request
+          req=urllib.request.Request("https://api.github.com/repos/lily6485/cogsci2027-network-stability-13",headers={"Authorization":f"Bearer {os.environ['GH_TOKEN']}","Accept":"application/vnd.github+json"})
+          with urllib.request.urlopen(req,timeout=30) as resp: data=json.load(resp)
+          if (data.get("permissions") or {}).get("push") is not True: raise SystemExit("Private push permission missing")
+          PY
+
+      - name: Initialize participant-specific checkpoint branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git -C checkpoint-repo ls-remote --exit-code --heads origin "refs/heads/$CHECKPOINT_BRANCH" >/dev/null 2>&1; then
+            git -C checkpoint-repo fetch origin "$CHECKPOINT_BRANCH"
+            git -C checkpoint-repo switch -C "$CHECKPOINT_BRANCH" "origin/$CHECKPOINT_BRANCH"
+          else
+            git -C checkpoint-repo switch -c "$CHECKPOINT_BRANCH"
+          fi
+
+      - name: Fetch the complete participant .set from pinned OpenNeuro
+        shell: bash
+        run: |
+          set -euo pipefail
+          datalad clone https://github.com/OpenNeuroDatasets/ds003838.git "$DATASET_ROOT"
+          git -C "$DATASET_ROOT" checkout "$DATASET_COMMIT"
+          test "$(git -C "$DATASET_ROOT" rev-parse HEAD)" = "$DATASET_COMMIT"
+          datalad -C "$DATASET_ROOT" get "$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.set" "$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.json" "$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_channels.tsv"
+          test -s "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.set"
+          test -s "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.json"
+          test ! -e "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.fdt"
+          echo "PARTICIPANT_SOURCE_VERIFIED=true"
+
+      - name: Prepare the entire continuous recording
+        shell: bash
+        run: |
+          set -euo pipefail
+          python research-source/scripts/prepare_fullrecording_amica_input.py \
+            --set-file "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.set" \
+            --sidecar-json "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.json" \
+            --channels-tsv "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_channels.tsv" \
+            --output-dir "$PREP_DIR" --dataset-root "$DATASET_ROOT" \
+            --dataset-commit "$DATASET_COMMIT" --participant-id "$PARTICIPANT"
+          python - "$PREP_DIR/amica_preprocessing_metadata.json" <<'PY'
+          import json,os,pathlib,sys
+          p=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert p["participant_id"]==os.environ["PARTICIPANT"]
+          assert p["n_channels"]==63 and p["sampling_rate_hz"]==1000.0
+          assert p["amica_input_bytes"]==63*p["n_samples"]*4
+          assert p["amica_input_units"]=="microV" and p["source_data_storage_mode"]=="eeglab_set_self_contained"
+          print(json.dumps({k:p[k] for k in ("participant_id","n_samples","recording_duration_seconds","amica_input_bytes","amica_input_sha256")},indent=2))
+          PY
+
+      - name: Run one participant-specific AMICA stage
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUN_DIR"
+          python - amica-src/amica17nsg "$RUN_DIR/runtime.json" "$AMICA_COMMIT" <<'PY'
+          import hashlib,json,pathlib,sys
+          b=pathlib.Path(sys.argv[1]); pathlib.Path(sys.argv[2]).write_text(json.dumps({"upstream_commit":sys.argv[3],"model_or_estimator_changed":False,"declared_settings_changed":False,"files":[{"path":b.name,"bytes":b.stat().st_size,"sha256":hashlib.sha256(b.read_bytes()).hexdigest()}]},indent=2))
+          PY
+          args=(--fdt "$PREP_DIR/amica_preprocessed_input.fdt" --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" --binary "$GITHUB_WORKSPACE/amica-src/amica17nsg" --runtime-manifest "$RUN_DIR/runtime.json" --output-dir "$RUN_DIR/stage" --threads "$AMICA_THREADS" --max-iter "$MAX_ITER")
+          if [[ -s checkpoint-repo/amica_checkpoint/amica_stage_summary.json ]]; then
+            args+=(--indir "$GITHUB_WORKSPACE/checkpoint-repo/amica_checkpoint")
+            echo "WARM_START_SOURCE=participant_private_checkpoint"
+          else
+            echo "WARM_START_SOURCE=fresh_initialization"
+          fi
+          python research-source/scripts/run_amica_binary_stage.py "${args[@]}"
+          python - "$RUN_DIR/stage/amica_stage_summary.json" <<'PY'
+          import json,os,pathlib,sys
+          x=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert x["participant_id"]==os.environ["PARTICIPANT"] and x["full_recording"] is True
+          print("CONVERGENCE_CRITERIA_MET="+str(x["convergence_criteria_met"]).lower())
+          print("ITERATIONS_COMPLETED="+str(x["stage_iterations_completed"]))
+          print("STOP_REASON="+x["stop_reason"])
+          PY
+
+      - name: Build human-only component packet only after convergence
+        shell: bash
+        run: |
+          set -euo pipefail
+          converged="$(python - "$RUN_DIR/stage/amica_stage_summary.json" <<'PY'
+          import json,pathlib,sys
+          print("true" if json.loads(pathlib.Path(sys.argv[1]).read_text())["convergence_criteria_met"] else "false")
+          PY
+          )"
+          if [[ "$converged" != "true" ]]; then echo "COMPONENT_REVIEW_SKIPPED=NOT_CONVERGED"; exit 0; fi
+          python research-source/scripts/build_amica_component_review_bundle.py \
+            --participant-id "$PARTICIPANT" \
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --channels-tsv "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_channels.tsv" \
+            --set-file "$DATASET_ROOT/$PARTICIPANT/eeg/${PARTICIPANT}_task-memory_eeg.set" \
+            --amica-dir "$RUN_DIR/stage" \
+            --summary-json "$RUN_DIR/stage/amica_stage_summary.json" \
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --output-dir "$RUN_DIR/component-review"
+
+      - name: Advance participant-specific private checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p checkpoint-repo/amica_checkpoint
+          cp "$RUN_DIR/stage/"{A,W,S,mean,c,gm,alpha,mu,sbeta,rho,LL,amica_stage_summary.json,sha256_manifest.json} checkpoint-repo/amica_checkpoint/
+          git -C checkpoint-repo config user.name "Public-runner participant AMICA"
+          git -C checkpoint-repo config user.email "research-bot@example.invalid"
+          git -C checkpoint-repo add -f amica_checkpoint
+          if ! git -C checkpoint-repo diff --cached --quiet; then
+            git -C checkpoint-repo commit -m "Advance ${PARTICIPANT} AMICA checkpoint ${GITHUB_RUN_ID}"
+            git -C checkpoint-repo push origin "HEAD:refs/heads/$CHECKPOINT_BRANCH"
+          fi
+
+      - name: Build derived-only result allowlist
+        shell: bash
+        run: |
+          set -euo pipefail
+          transfer="$RUN_DIR/private-transfer"; mkdir -p "$transfer"
+          cp "$RUN_DIR/runtime.json" "$transfer/amica-runtime-manifest.json"
+          cp "$PREP_DIR/amica_preprocessing_metadata.json" "$transfer/"
+          cp "$RUN_DIR/stage/amica_stage_summary.json" "$transfer/"
+          cp "$RUN_DIR/stage/sha256_manifest.json" "$transfer/"
+          if [[ -d "$RUN_DIR/component-review" ]]; then
+            mkdir -p "$transfer/component-review"
+            cp "$RUN_DIR/component-review/"* "$transfer/component-review/"
+          fi
+          python - "$transfer" "$RUN_DIR/stage/amica_stage_summary.json" <<'PY'
+          import hashlib,json,os,pathlib,sys
+          d=pathlib.Path(sys.argv[1]); x=json.loads(pathlib.Path(sys.argv[2]).read_text())
+          p={"execution_repository":"lily6485/mydemo","workflow_run_id":int(os.environ["GITHUB_RUN_ID"]),"participant_id":x["participant_id"],"dataset_git_commit":x["dataset_git_commit"],"upstream_amica_commit":x["upstream_amica_commit"],"amica_input_sha256":x["amica_input_sha256"],"full_recording":True,"n_samples":x["n_samples"],"duration_seconds":x["recording_duration_seconds"],"stage_index":x["stage_index"],"stage_iterations_completed":x["stage_iterations_completed"],"cumulative_stage_iteration_count":x["cumulative_stage_iteration_count"],"warm_started_from_previous_stage":x["warm_started_from_previous_stage"],"optimizer_state_restored":False,"convergence_criteria_met":x["convergence_criteria_met"],"stop_reason":x["stop_reason"],"component_review_bundle_ready":(d/"component-review"/"component_review.pdf").is_file(),"component_adjudication_complete":False,"residual_epoch_review_complete":False,"raw_eeg_transferred":False,"prepared_fdt_transferred":False,"amica_model_arrays_transferred":False,"connectivity_computed":False,"held_out_prediction_computed":False,"negative_control_computed":False}
+          (d/"run_provenance.json").write_text(json.dumps(p,indent=2)+"\n")
+          (d/"README.md").write_text(f"# Full-recording AMICA {x['participant_id']}\n\nConverged: {x['convergence_criteria_met']}. Stop reason: {x['stop_reason']}. Model arrays and raw EEG are not included. Manual component and residual-epoch review remain required.\n")
+          forbidden={"W","A","S","LL","amica_preprocessed_input.fdt","amica_run.log"}
+          if any(p.name in forbidden for p in d.rglob("*")): raise SystemExit("Forbidden file in transfer tree.")
+          files=[{"path":p.relative_to(d).as_posix(),"bytes":p.stat().st_size,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()} for p in d.rglob("*") if p.is_file()]
+          (d/"private_transfer_manifest.json").write_text(json.dumps({"files":files,"raw_eeg_transferred":False,"prepared_fdt_transferred":False},indent=2)+"\n")
+          PY
+
+      - name: Push derived-only participant result to private repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="results/preprocessing/amica-full-recording/$PARTICIPANT/run-$GITHUB_RUN_ID"
+          mkdir -p "private-results/$dest"
+          cp -R "$RUN_DIR/private-transfer/"* "private-results/$dest/"
+          git -C private-results config user.name "Public-runner cohort AMICA"
+          git -C private-results config user.email "research-bot@example.invalid"
+          result_branch="results/${PARTICIPANT}-amica-${GITHUB_RUN_ID}"
+          git -C private-results switch -c "$result_branch"
+          git -C private-results add -f "$dest"
+          git -C private-results commit -m "Archive $PARTICIPANT full-recording AMICA stage"
+          git -C private-results push origin "HEAD:refs/heads/$result_branch"
+          remote="$(git -C private-results ls-remote --heads origin "refs/heads/$result_branch" | awk '{print $1}')"
+          test "$remote" = "$(git -C private-results rev-parse HEAD)"
+
+      - name: Remove all temporary participant data from public runner
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -d "$DATASET_ROOT" ]]; then datalad -C "$DATASET_ROOT" drop --what all --reckless availability >/dev/null 2>&1 || true; fi
+          chmod -R u+rwX "$DATASET_ROOT" "$PREP_DIR" "$RUN_DIR" 2>/dev/null || true
+          rm -rf "$DATASET_ROOT" "$PREP_DIR" "$RUN_DIR"
+          test ! -e "$DATASET_ROOT" && test ! -e "$PREP_DIR" && test ! -e "$RUN_DIR"
+          echo "TEMPORARY_PARTICIPANT_DATA_REMOVED=true"
