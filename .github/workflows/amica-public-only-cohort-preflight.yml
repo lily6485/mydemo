@@ -59,8 +59,8 @@ jobs:
         with:
           name: public-only-cohort-metadata-preflight-${{ github.run_id }}
           path: |
-            $RUNNER_TEMP/cohort-amica-metadata-preflight.json
-            $RUNNER_TEMP/primary-amica-roster-validation.json
+            ${{ runner.temp }}/cohort-amica-metadata-preflight.json
+            ${{ runner.temp }}/primary-amica-roster-validation.json
           if-no-files-found: error
           retention-days: 14
       - name: Clean dataset metadata checkout
