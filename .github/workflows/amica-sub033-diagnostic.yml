@@ -238,7 +238,7 @@ jobs:
               "pcadb": 30.0, "byte_size": 4, "doscaling": 1,
               "scalestep": 1,
           }
-          parameter_text = "\\n".join(f"{k} {v}" for k, v in params.items()) + "\\n"
+          parameter_text = "\n".join(f"{k} {v}" for k, v in params.items()) + "\n"
           param_path = output / "amica_input_parameters.txt"
           param_path.write_text(parameter_text)
           # AMICA reads the parameter file from its fit directory; the
@@ -493,11 +493,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -d ds003838 ]]; then
-            cd ds003838
-            "$GITHUB_WORKSPACE/venv/bin/datalad" drop --what all --reckless availability || true
-            remaining="$(git annex find --in=here | wc -l | tr -d ' ')"
+          if [[ -d "$GITHUB_WORKSPACE/ds003838" && -x "$GITHUB_WORKSPACE/venv/bin/datalad" ]]; then
+            # Run from outside the dataset; DataLad refuses to drop the
+            # current working directory when the shell is cd'd into it.
+            "$GITHUB_WORKSPACE/venv/bin/datalad" drop \
+              --dataset "$GITHUB_WORKSPACE/ds003838" \
+              --what all --reckless availability || true
+            remaining="$(git -C "$GITHUB_WORKSPACE/ds003838" annex find --in=here | wc -l | tr -d ' ')"
+            if [[ "$remaining" -ne 0 ]]; then
+              echo "DataLad still reports $remaining local annex payload(s); applying annex drop fallback."
+              git -C "$GITHUB_WORKSPACE/ds003838" annex drop --all --force || true
+              remaining="$(git -C "$GITHUB_WORKSPACE/ds003838" annex find --in=here | wc -l | tr -d ' ')"
+            fi
             echo "annex_payload_files_remaining_in_runner=$remaining"
             test "$remaining" -eq 0
+          else
+            echo "DataLad environment or dataset is absent; no fetched dataset payload exists."
           fi
           rm -f "$GITHUB_WORKSPACE/amica-private-output/amica_input.fdt"
