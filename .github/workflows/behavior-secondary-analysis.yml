@@ -1,4 +1,5 @@
 name: Public-runner behavioral secondary inference
+# Re-run after fixing the participant-bootstrap CI regression in the private source branch.
 
 on:
   push:
