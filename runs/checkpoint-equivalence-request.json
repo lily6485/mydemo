@@ -1,5 +1,5 @@
 {
-  "request_id": "amica-full-optimizer-state-resume-equivalence-2026-12-24-v4-fixture-newline-fix",
+  "request_id": "amica-exact-optimizer-resume-v3-production-seed-and-runner-tests",
   "data_origin": "synthetic_only",
   "run_continuous_reference": true,
   "run_checkpointed_segments": [
@@ -13,5 +13,5 @@
   "participant_eeg": false,
   "raw_eeg_transfer": false,
   "prepared_fdt_transfer": false,
-  "reason_for_rerun": "The prior run failed only the newly added static patch test because its fixture encoded literal backslash-n characters instead of actual newlines. Fixture corrected; checkpoint code retains restored numrej instead of resetting it."
+  "reason_for_rerun": "Production exact-state runner is now unit-tested; equivalence test uses the same deterministic full-length Fortran seed patch as participant jobs and logs restored RNG state."
 }
