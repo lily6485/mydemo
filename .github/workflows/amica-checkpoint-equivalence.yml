@@ -28,12 +28,17 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y gfortran libopenblas-dev openmpi-bin libopenmpi-dev
           python -m pip install --upgrade pip==26.3.1
-          python -m pip install numpy==2.4.6 pytest==8.4.2
+          python -m pip install numpy==2.4.6 pytest==8.4.2 pytest==8.4.2
           python -m pip check
           mpifort --version
           mpirun --version
       - name: Test checkpoint patch source guards
         run: python -m pytest -q tests/test_amica_checkpoint_patch.py
+      - name: Test production exact-state runner before compiling AMICA
+        run: |
+          set -euo pipefail
+          python -m pytest -q tests/test_amica_optimizer_checkpoint_stage.py
+
       - name: Run continuous-vs-resumed synthetic binary equivalence
         env:
           OMP_NUM_THREADS: "2"
