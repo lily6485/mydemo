@@ -24,6 +24,13 @@ from typing import Any
 
 import numpy as np
 
+# When invoked as `python scripts/run_amica_optimizer_checkpoint_stage.py`,
+# Python places only the scripts directory at sys.path[0]. Add the public
+# repository root so the sibling research modules resolve deterministically.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from scripts.patch_amica_checkpoint_support import apply_patch
 from scripts.run_amica_binary_stage import (
     AMICA_COMMIT,
