@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""Run one AMICA stage with exact optimizer-state checkpoint/resume support.
+
+The pinned AMICA estimator is retained. The source patch adds serialization of
+iteration coordinates, optimizer counters/rates, likelihood history, and the
+Fortran RNG state. A resumed phase is accepted only when the previous checkpoint
+has a complete, matching state bundle. Fresh runs use a deterministic,
+participant-specific seed. This runner never downloads EEG; it consumes the
+already prepared microvolt FDT.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from typing import Any
+
+import numpy as np
+
+from scripts.patch_amica_checkpoint_support import apply_patch
+from scripts.run_amica_binary_stage import (
+    AMICA_COMMIT,
+    DATASET_COMMIT,
+    THRESHOLDS,
+    parse_log,
+    sha256,
+    validate_prepared_input,
+)
+
+TOTAL_ITERATION_CAP_DEFAULT = 20_000
+CHECKPOINT_FIELDS = {
+    "completed_iter", "numeigs", "sldet", "numrej", "numdecs", "numincs",
+    "numrestarts", "lrate", "lrate0", "rholrate", "rholrate0", "newtrate",
+}
+FLOAT_FILES = ("A", "W", "S", "mean", "c", "gm", "alpha", "mu", "sbeta", "rho", "LL")
+
+
+def participant_seed(participant_id: str, dataset_commit: str = DATASET_COMMIT) -> int:
+    if not re.fullmatch(r"sub-\\d{3}", participant_id):
+        raise ValueError(f"Invalid BIDS participant ID: {participant_id}")
+    digest = hashlib.sha256(
+        f"amica-checkpoint-seed-v1|{participant_id}|{dataset_commit}".encode("ascii")
+    ).digest()
+    return int.from_bytes(digest[:4], "big") % 1_000_000_000 + 1
+
+
+def patch_initial_random_seed(source_dir: Path, seed: int) -> None:
+    if not (1 <= seed <= 1_000_000_000):
+        raise ValueError("random seed must be in 1..1,000,000,000")
+    source_path = source_dir / "amica17.f90"
+    source = source_path.read_text(encoding="utf-8")
+    old = "call random_seed(PUT = c1 * (myrank+1) * (seed+myrank+1))"
+    if source.count(old) != 1:
+        raise ValueError("Pinned AMICA source RNG seed anchor was not found exactly once")
+    replacement = f"""block
+integer :: checkpoint_seed_size, checkpoint_seed_i
+integer, allocatable :: checkpoint_seed(:)
+call random_seed(size=checkpoint_seed_size)
+allocate(checkpoint_seed(checkpoint_seed_size))
+do checkpoint_seed_i = 1,checkpoint_seed_size
+   checkpoint_seed(checkpoint_seed_i) = modulo({seed} + 37*(myrank+1) + 104729*checkpoint_seed_i, 2147483646) + 1
+end do
+call random_seed(put=checkpoint_seed)
+deallocate(checkpoint_seed)
+end block"""
+    source_path.write_text(source.replace(old, replacement, 1), encoding="utf-8")
+
+
+def write_gnu_vector_math_compat(source_dir: Path) -> None:
+    """Supply exact elementwise standard double-precision log/exp calls for GNU builds."""
+    code = """subroutine vrda_log(n, x, y)
+implicit none
+integer, intent(in) :: n
+double precision, intent(in) :: x(n)
+double precision, intent(out) :: y(n)
+integer :: i
+do i = 1,n
+   y(i) = log(x(i))
+end do
+end subroutine vrda_log
+
+subroutine vrda_exp(n, x, y)
+implicit none
+integer, intent(in) :: n
+double precision, intent(in) :: x(n)
+double precision, intent(out) :: y(n)
+integer :: i
+do i = 1,n
+   y(i) = exp(x(i))
+end do
+end subroutine vrda_exp
+"""
+    (source_dir / "vrda_gnu_compat.f90").write_text(code, encoding="utf-8")
+
+
+def run_logged(command: list[str], cwd: Path, env: dict[str, str], log_path: Path) -> None:
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("w", encoding="utf-8") as stream:
+        completed = subprocess.run(
+            command, cwd=cwd, env=env, stdout=stream, stderr=subprocess.STDOUT,
+            check=False, text=True,
+        )
+    if completed.returncode != 0:
+        tail = log_path.read_text(encoding="utf-8", errors="replace")[-12_000:]
+        raise RuntimeError(
+            f"Command failed ({completed.returncode}): {' '.join(command)}\\n{tail}"
+        )
+
+
+def compile_checkpoint_binary(
+    source_dir: Path, binary: Path, compiler: str, env: dict[str, str]
+) -> dict[str, Any]:
+    source_dir.mkdir(parents=True, exist_ok=True)
+    write_gnu_vector_math_compat(source_dir)
+    flags = ["-O2", "-fopenmp", "-cpp", "-ffree-line-length-none", "-fallow-argument-mismatch"]
+    commands = [
+        [compiler, *flags, "-c", "funmod2.f90", "-o", "funmod2.o"],
+        [compiler, *flags, "-c", "amica17.f90", "-o", "amica17.o"],
+        [compiler, *flags, "-c", "vrda_gnu_compat.f90", "-o", "vrda_gnu_compat.o"],
+        [compiler, "-fopenmp", "amica17.o", "funmod2.o", "vrda_gnu_compat.o",
+         "-lopenblas", "-o", str(binary)],
+    ]
+    logs = []
+    for index, command in enumerate(commands, start=1):
+        log = source_dir / f"compile-step-{index}.log"
+        run_logged(command, source_dir, env, log)
+        logs.append({"command": command, "log": log.name, "log_sha256": sha256(log)})
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        raise FileNotFoundError(f"Checkpoint-capable AMICA binary was not created: {binary}")
+    return {
+        "compiler": compiler,
+        "flags": flags,
+        "binary_bytes": binary.stat().st_size,
+        "binary_sha256": sha256(binary),
+        "compile_steps": logs,
+    }
+
+
+def parse_checkpoint_state(path: Path) -> dict[str, str]:
+    state: dict[str, str] = {}
+    for line in path.read_text(encoding="ascii").splitlines():
+        bits = line.split()
+        if len(bits) != 2 or bits[0] in state:
+            raise ValueError(f"Malformed optimizer checkpoint state line: {line!r}")
+        state[bits[0]] = bits[1]
+    if set(state) != CHECKPOINT_FIELDS:
+        raise ValueError(f"Optimizer checkpoint fields mismatch: {set(state) ^ CHECKPOINT_FIELDS}")
+    completed = int(state["completed_iter"])
+    numeigs = int(state["numeigs"])
+    if completed < 1 or numeigs < 1:
+        raise ValueError("Invalid completed iteration or retained dimension in checkpoint")
+    for key in ("sldet", "lrate", "lrate0", "rholrate", "rholrate0", "newtrate"):
+        if not math.isfinite(float(state[key])):
+            raise ValueError(f"Non-finite optimizer state value: {key}")
+    return state
+
+
+def validate_previous_checkpoint(
+    indir: Path, participant_id: str, input_sha: str, total_cap: int
+) -> tuple[int, dict[str, str]]:
+    summary_path = indir / "amica_stage_summary.json"
+    if not summary_path.is_file():
+        raise FileNotFoundError("Previous checkpoint lacks amica_stage_summary.json")
+    previous = json.loads(summary_path.read_text(encoding="utf-8"))
+    expected_meta = {
+        "participant_id": participant_id,
+        "dataset_git_commit": DATASET_COMMIT,
+        "upstream_amica_commit": AMICA_COMMIT,
+        "full_recording": True,
+        "amica_input_sha256": input_sha,
+        "convergence_criteria_met": False,
+        "optimizer_checkpoint_mode": "exact_state_v1",
+        "total_iteration_cap": total_cap,
+    }
+    for key, expected in expected_meta.items():
+        if previous.get(key) != expected:
+            raise ValueError(f"Previous optimizer checkpoint provenance mismatch: {key}")
+    required_sizes = {
+        "A": None, "W": None, "S": None, "mean": None, "c": None, "gm": None,
+        "alpha": None, "mu": None, "sbeta": None, "rho": None, "LL": total_cap * 8,
+        "comp_list": None,
+    }
+    missing = [name for name in required_sizes if not (indir / name).is_file()]
+    if missing:
+        raise FileNotFoundError(f"Previous exact checkpoint lacks files: {missing}")
+    for name, size in required_sizes.items():
+        p = indir / name
+        if size is not None and p.stat().st_size != size:
+            raise ValueError(f"Checkpoint file {name} has unexpected byte size")
+        if p.stat().st_size == 0:
+            raise ValueError(f"Checkpoint file {name} is empty")
+    w = indir / "W"
+    n_components = math.isqrt(w.stat().st_size // 8)
+    if n_components < 1 or n_components * n_components * 8 != w.stat().st_size:
+        raise ValueError("Previous checkpoint W is not a square float64 matrix")
+    state_path = indir / "checkpoint_state.txt"
+    rng_path = indir / "checkpoint_rng_state.txt"
+    if not state_path.is_file() or not rng_path.is_file():
+        raise FileNotFoundError("Exact optimizer continuation requires both state and RNG files")
+    state = parse_checkpoint_state(state_path)
+    if int(state["numeigs"]) != n_components:
+        raise ValueError("Checkpoint numeigs does not match the saved W dimension")
+    rng_lines = rng_path.read_text(encoding="ascii").splitlines()
+    if not rng_lines or int(rng_lines[0]) < 1 or len(rng_lines) != int(rng_lines[0]) + 1:
+        raise ValueError("Malformed Fortran RNG checkpoint")
+    ll = np.fromfile(indir / "LL", dtype="<f8")
+    completed = int(state["completed_iter"])
+    if ll.size != total_cap or completed > total_cap:
+        raise ValueError("Previous LL array is incompatible with the fixed total iteration cap")
+    if not np.isfinite(ll[:completed]).all() or np.any(ll[:completed] == 0.0):
+        raise ValueError("Previous LL prefix is non-finite or contains zeros")
+    if np.any(ll[completed:] != 0.0):
+        raise ValueError("Previous LL tail after completed_iter is not empty")
+    return n_components, state
+
+
+def build_input_param(
+    *,
+    fdt: Path,
+    outdir: Path,
+    indir: Path | None,
+    n_channels: int,
+    n_samples: int,
+    threads: int,
+    total_cap: int,
+    start_iter: int,
+    end_iter: int,
+    n_components: int,
+    state: dict[str, str] | None,
+) -> str:
+    fdt, outdir = fdt.resolve(), outdir.resolve()
+    if any(ch.isspace() for ch in str(fdt) + str(outdir)):
+        raise ValueError("Pinned AMICA input.param parser does not support spaces in paths")
+    if indir is not None and any(ch.isspace() for ch in str(indir.resolve())):
+        raise ValueError("Pinned AMICA input.param parser does not support spaces in indir")
+    if threads < 1 or threads > (os.cpu_count() or 1):
+        raise ValueError("threads must fit within visible CPUs")
+    if not (0 <= start_iter < end_iter <= total_cap):
+        raise ValueError("Invalid AMICA global iteration interval")
+    warm = indir is not None
+    rows = [
+        f"files {fdt}",
+        f"outdir {outdir}{os.sep}",
+        "block_size 128", "do_opt_block 0", "blk_min 16", "blk_step 16", "blk_max 128",
+        "num_models 1", f"max_threads {threads}", "use_min_dll 1",
+        "min_dll 0.000000000100", "use_grad_norm 1", "min_grad_norm 0.000000100000",
+        "num_mix_comps 3", "pdftype 0", f"max_iter {total_cap}",
+        f"segment_end_iter {end_iter}", f"resume_iter {start_iter}",
+        "num_samples 1", f"data_dim {n_channels}", f"field_dim {n_samples}",
+        "field_blocksize 1", "do_history 0", "histstep 10", "lrate 0.010000",
+        "minlrate 0.000000010000", "mineig 0.000000001000", "lratefact 0.500000",
+        "rholrate 0.050000", "rho0 1.500000", "minrho 1.000000", "maxrho 2.000000",
+        "rholratefact 0.500000", "do_newton 1", "newt_start 50", "newt_ramp 10",
+        "newtrate 1.000000", "do_reject 0", "numrej 10", "rejsig 3.000000",
+        "rejstart 1", "rejint 3", "writestep 1000", "write_nd 0", "write_LLt 1",
+        "decwindow 1", "max_decs 3", "fix_init 0", "update_A 1", "update_c 1",
+        "update_gm 1", "update_alpha 1", "update_mu 1", "update_beta 1",
+        "invsigmax 100.000000", "invsigmin 0.000000010000", "do_rho 1",
+        "load_rej 0", f"load_A {1 if warm else 0}", f"load_c {1 if warm else 0}",
+        f"load_gm {1 if warm else 0}", f"load_alpha {1 if warm else 0}",
+        f"load_mu {1 if warm else 0}", f"load_beta {1 if warm else 0}",
+        f"load_rho {1 if warm else 0}", f"load_comp_list {1 if warm else 0}",
+        f"load_mean {1 if warm else 0}", f"load_sphere {1 if warm else 0}",
+        "do_mean 1", "do_sphere 1", "doPCA 1", f"pcakeep {n_components}",
+        "pcadb 30.000000", "byte_size 4", "doscaling 1", "scalestep 1",
+    ]
+    if warm:
+        rows.append(f"indir {indir.resolve()}{os.sep}")
+        if state is None:
+            rows.append(f"resume_numeigs {n_components}")
+        else:
+            rows.extend([
+                f"resume_numeigs {state['numeigs']}",
+                f"resume_sldet {state['sldet']}",
+                f"resume_numrej {state['numrej']}",
+                f"resume_numdecs {state['numdecs']}",
+                f"resume_numincs {state['numincs']}",
+                f"resume_numrestarts {state['numrestarts']}",
+                f"resume_lrate {state['lrate']}",
+                f"resume_lrate0 {state['lrate0']}",
+                f"resume_rholrate {state['rholrate']}",
+                f"resume_rholrate0 {state['rholrate0']}",
+                f"resume_newtrate {state['newtrate']}",
+            ])
+    return "\\n".join(rows) + "\\n"
+
+
+def run(args: argparse.Namespace) -> dict[str, Any]:
+    fdt, outdir = args.fdt.resolve(), args.output_dir.resolve()
+    prep = json.loads(args.prep_json.read_text(encoding="utf-8"))
+    input_info = validate_prepared_input(prep, fdt)
+    participant_id = input_info["participant_id"]
+    repo_root = Path(__file__).resolve().parents[1]
+    if outdir == repo_root or repo_root in outdir.parents or repo_root in fdt.parents:
+        raise ValueError("Keep FDT and AMICA results outside the public Git worktree")
+    if outdir.exists() and any(outdir.iterdir()):
+        raise FileExistsError(f"Refusing to overwrite non-empty output: {outdir}")
+    if not args.upstream_source_dir.is_dir():
+        raise FileNotFoundError(args.upstream_source_dir)
+    source_commit = subprocess.run(
+        ["git", "-C", str(args.upstream_source_dir), "rev-parse", "HEAD"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    if source_commit != AMICA_COMMIT:
+        raise ValueError(f"Upstream AMICA source is not pinned: {source_commit}")
+
+    previous = args.indir.resolve() if args.indir else None
+    if previous is None:
+        start_iter, n_components, state = 0, 62, None
+        stage_index = 1
+        previous_total = 0
+    else:
+        n_components, state = validate_previous_checkpoint(
+            previous, participant_id, prep["amica_input_sha256"], args.total_iteration_cap
+        )
+        start_iter = int(state["completed_iter"])
+        previous_summary = json.loads((previous / "amica_stage_summary.json").read_text())
+        stage_index = int(previous_summary["stage_index"]) + 1
+        previous_total = int(previous_summary["cumulative_stage_iteration_count"])
+    if args.stage_iterations < 1 or args.stage_iterations > 2500:
+        raise ValueError("stage_iterations must be in 1..2500")
+    if args.total_iteration_cap < 1 or args.total_iteration_cap > 100_000:
+        raise ValueError("total_iteration_cap must be in 1..100000")
+    end_iter = min(start_iter + args.stage_iterations, args.total_iteration_cap)
+    if end_iter <= start_iter:
+        raise ValueError("No remaining optimizer iterations under the total cap")
+    seed = participant_seed(participant_id)
+
+    outdir.mkdir(parents=True, exist_ok=True)
+    build_dir = outdir / "build"
+    build_dir.mkdir()
+    patched_source = build_dir / "patched-amica-source"
+    apply_patch(args.upstream_source_dir, patched_source)
+    patch_initial_random_seed(patched_source, seed)
+    env = os.environ.copy()
+    env["OMP_NUM_THREADS"] = str(args.threads)
+    env["OMP_DYNAMIC"] = "FALSE"
+    env["OPENBLAS_NUM_THREADS"] = "1"
+    env["MKL_NUM_THREADS"] = "1"
+    binary = build_dir / "amica17-checkpoint"
+    build_info = compile_checkpoint_binary(patched_source, binary, args.compiler, env)
+
+    param = outdir / "input.param"
+    param.write_text(
+        build_input_param(
+            fdt=fdt, outdir=outdir, indir=previous, n_channels=input_info["n_channels"],
+            n_samples=input_info["n_samples"], threads=args.threads,
+            total_cap=args.total_iteration_cap, start_iter=start_iter,
+            end_iter=end_iter, n_components=n_components, state=state,
+        ),
+        encoding="ascii",
+    )
+    log_path = outdir / "amica_run.log"
+    with log_path.open("w", encoding="utf-8") as log:
+        proc = subprocess.run(
+            [str(binary), str(param)], cwd=outdir, env=env,
+            stdout=log, stderr=subprocess.STDOUT, check=False,
+        )
+    if proc.returncode:
+        raise RuntimeError(f"Patched AMICA binary exited {proc.returncode}; inspect {log_path}")
+    log_text = log_path.read_text(encoding="utf-8", errors="replace")
+    converged, stop_reason, echoes, load_checks = parse_log(log_text)
+
+    if previous is not None:
+        expected_loads = ("A", "c", "gm", "alpha", "mu", "sbeta", "rho", "mean", "S_loaded")
+        missing = [name for name in expected_loads if not load_checks.get(name)]
+        if missing:
+            raise RuntimeError(f"AMICA exact checkpoint did not load expected model state: {missing}")
+    if state is not None:
+        ll_marker = f"Restored LL prefix through iteration {start_iter}"
+        if ll_marker not in log_text or "Restored AMICA RNG checkpoint" not in log_text:
+            raise RuntimeError("AMICA did not restore LL history and RNG state at checkpoint boundary")
+
+    state_path = outdir / "checkpoint_state.txt"
+    rng_path = outdir / "checkpoint_rng_state.txt"
+    if not state_path.is_file() or not rng_path.is_file():
+        raise FileNotFoundError("AMICA did not write both optimizer-state and RNG checkpoints")
+    saved_state = parse_checkpoint_state(state_path)
+    ll_path = outdir / "LL"
+    if not ll_path.is_file() or ll_path.stat().st_size != args.total_iteration_cap * 8:
+        raise ValueError("AMICA LL file is missing or does not preserve the fixed total-cap length")
+    ll = np.fromfile(ll_path, dtype="<f8")
+    nonzero = np.flatnonzero(np.isfinite(ll) & (ll != 0.0))
+    if not nonzero.size:
+        raise ValueError("AMICA LL has no nonzero finite iterations")
+    completed = int(nonzero[-1] + 1)
+    if int(saved_state["completed_iter"]) != completed or completed <= start_iter:
+        raise ValueError("Optimizer checkpoint iteration does not match the LL history")
+    if np.any(~np.isfinite(ll[:completed])) or np.any(ll[:completed] == 0.0):
+        raise ValueError("AMICA LL prefix is non-finite or contains zero")
+    if np.any(ll[completed:] != 0.0):
+        raise ValueError("AMICA LL tail after completed iterations is not empty")
+    if int(saved_state["numeigs"]) != n_components:
+        raise ValueError("Saved optimizer state has unexpected numeigs")
+
+    expected_sizes = {
+        "A": n_components * n_components * 8,
+        "W": n_components * n_components * 8,
+        "S": input_info["n_channels"] * input_info["n_channels"] * 8,
+        "mean": input_info["n_channels"] * 8,
+        "c": n_components * 8,
+        "gm": 8,
+        "alpha": 3 * n_components * 8,
+        "mu": 3 * n_components * 8,
+        "sbeta": 3 * n_components * 8,
+        "rho": 3 * n_components * 8,
+    }
+    hashes: dict[str, str] = {
+        "input.param": sha256(param),
+        "amica_run.log": sha256(log_path),
+        "LL": sha256(ll_path),
+        "checkpoint_state.txt": sha256(state_path),
+        "checkpoint_rng_state.txt": sha256(rng_path),
+        "comp_list": sha256(outdir / "comp_list"),
+    }
+    for name, size in expected_sizes.items():
+        p = outdir / name
+        if not p.is_file() or p.stat().st_size != size:
+            raise ValueError(f"Missing/malformed AMICA output {name}")
+        values = np.fromfile(p, dtype="<f8")
+        if not np.isfinite(values).all():
+            raise ValueError(f"Non-finite values in AMICA output {name}")
+        hashes[name] = sha256(p)
+    if not (outdir / "comp_list").is_file() or (outdir / "comp_list").stat().st_size == 0:
+        raise ValueError("AMICA output comp_list is missing")
+
+    total_completed = previous_total + (completed - start_iter)
+    summary = {
+        "participant_id": participant_id,
+        "dataset_git_commit": DATASET_COMMIT,
+        "upstream_amica_commit": AMICA_COMMIT,
+        "full_recording": True,
+        "sampling_rate_hz": input_info["sampling_rate_hz"],
+        "recording_duration_seconds": input_info["duration_seconds"],
+        "n_samples": input_info["n_samples"],
+        "n_channels": input_info["n_channels"],
+        "amica_input_units": "microV",
+        "amica_input_order": input_info["input_order"],
+        "amica_input_sha256": prep["amica_input_sha256"],
+        "filter_hz": [1.0, 45.0],
+        "reference": "average EEG reference",
+        "downsampled": False,
+        "mne_version": "1.13.2",
+        "num_models": 1,
+        "num_mix_comps": 3,
+        "pcakeep": n_components,
+        "optimizer_checkpoint_mode": "exact_state_v1",
+        "optimizer_checkpoint_version": 1,
+        "optimizer_iteration_start": start_iter,
+        "optimizer_iteration_end": completed,
+        "optimizer_state_restored": state is not None,
+        "parameter_warm_start_only": False,
+        "parameter_only_bootstrap": False,
+        "fresh_initialization": previous is None,
+        "random_seed": seed,
+        "max_iter_per_stage": args.stage_iterations,
+        "total_iteration_cap": args.total_iteration_cap,
+        "threads": args.threads,
+        "runtime_thresholds": echoes,
+        "stage_index": stage_index,
+        "stage_iterations_completed": completed - start_iter,
+        "cumulative_stage_iteration_count": total_completed,
+        "checkpoint_state_sha256": hashes["checkpoint_state.txt"],
+        "checkpoint_rng_state_sha256": hashes["checkpoint_rng_state.txt"],
+        "optimizer_state_fields": sorted(CHECKPOINT_FIELDS),
+        "optimizer_state_values": saved_state,
+        "optimizer_binary_sha256": build_info["binary_sha256"],
+        "patched_source_sha256": {
+            name: sha256(patched_source / name)
+            for name in ("amica17.f90", "amica17_header.f90", "funmod2.f90", "vrda_gnu_compat.f90")
+            if (patched_source / name).is_file()
+        },
+        "stop_reason": stop_reason,
+        "convergence_criteria_met": converged,
+        "fit_usable_for_component_review": False,
+        "component_adjudication_complete": False,
+        "residual_epoch_review_complete": False,
+        "technical_gate_a_complete": False,
+        "confirmatory_model_ready": False,
+        "not_applied_to_connectivity": True,
+        "raw_eeg_included_in_output": False,
+        "prepared_fdt_included_in_output": False,
+        "output_sha256": hashes,
+    }
+    (outdir / "amica_stage_summary.json").write_text(json.dumps(summary, indent=2) + "\\n")
+    (outdir / "runtime_manifest.json").write_text(json.dumps({
+        "upstream_amica_commit": AMICA_COMMIT,
+        "optimizer_checkpoint_mode": "exact_state_v1",
+        "random_seed": seed,
+        "compiler": build_info["compiler"],
+        "compile_flags": build_info["flags"],
+        "binary_sha256": build_info["binary_sha256"],
+        "patched_source_sha256": summary["patched_source_sha256"],
+        "model_or_estimator_changed": False,
+        "declared_analysis_settings_changed": False
+    }, indent=2) + "\\n")
+    (outdir / "sha256_manifest.json").write_text(json.dumps(hashes, indent=2) + "\\n")
+    return summary
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--upstream-source-dir", required=True, type=Path)
+    parser.add_argument("--fdt", required=True, type=Path)
+    parser.add_argument("--prep-json", required=True, type=Path)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--indir", type=Path)
+    parser.add_argument("--threads", type=int, default=min(4, os.cpu_count() or 1))
+    parser.add_argument("--stage-iterations", type=int, default=400)
+    parser.add_argument("--total-iteration-cap", type=int, default=TOTAL_ITERATION_CAP_DEFAULT)
+    parser.add_argument("--compiler", default="mpifort")
+    args = parser.parse_args()
+    print(json.dumps(run(args), indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+        raise
