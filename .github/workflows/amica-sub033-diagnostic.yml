@@ -472,7 +472,7 @@ jobs:
                   "fit_usable": False,
                   "fit_usable_for_component_review": False,
                   "component_review_bundle_ready": False,
-                  "component_review_eligibility": "blocked_short_window_and_convergence_not_established",
+                  "component_review_eligibility": "blocked_short_window_not_full_recording",
                   "component_review_block_reason": (
                       "This workflow processes only a 120-second feasibility window, not "
                       "full-recording/source-equivalent AMICA. The fit also stopped at "
@@ -581,7 +581,7 @@ jobs:
               "amica_input_parameters.txt.\n"
               "- Effective component count is inferred from the square W matrix using the pinned upstream reader semantics; it may be below requested pcakeep.\n"
               "- The blank component-review template contains no automatic labels or removal decisions.\n"
-              "- This 120-second window is not full-recording/source-equivalent AMICA. Finite maps/spectra are diagnostic-only; the max_iter stop did not establish convergence, so component review eligibility is false.\n"
+              "- This 120-second window is not full-recording/source-equivalent AMICA. Finite maps/spectra are diagnostic-only; finite maps/spectra from this short window are not eligible for human component adjudication, regardless of window-level convergence.\n"
               "- Manual ocular/single-electrode component adjudication and visual "
               "residual-epoch review remain open.\n"
           )
