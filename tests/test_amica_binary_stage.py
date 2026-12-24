@@ -58,9 +58,12 @@ def create_checkpoint(path: Path, input_sha: str, components: int = 2) -> None:
     for name, count in arrays.items():
         np.ones(count, dtype="<f8").tofile(path / name)
     summary = {
+        "participant_id": "sub-033",
         "dataset_git_commit": stage.DATASET_COMMIT,
         "upstream_amica_commit": stage.AMICA_COMMIT,
         "full_recording": True,
+        "n_samples": stage.N_SAMPLES,
+        "n_channels": stage.N_CHANNELS,
         "convergence_criteria_met": False,
         "amica_input_sha256": input_sha,
         "stage_index": 1,
