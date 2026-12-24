@@ -147,7 +147,7 @@ def main() -> int:
     ]
     if len(candidates) != len(set(candidates)):
         raise SystemExit("Duplicate participant IDs in participants.tsv")
-    if any(not re.fullmatch(r"sub-\\d{3}", x) for x in candidates):
+    if any(not re.fullmatch(r"sub-\d{3}", x) for x in candidates):
         raise SystemExit("Invalid BIDS participant ID in participants.tsv")
 
     records = [inspect_participant(root, participant) for participant in candidates]
