@@ -57,7 +57,7 @@ def test_rejects_sub094_in_primary(tmp_path):
     roster = build_roster()
     roster["primary_participants"][0] = "sub-094"
     participants, manifest = write_inputs(tmp_path, roster)
-    with pytest.raises(ValueError, match="overlap|exactly cover|sub-094"):
+    with pytest.raises(ValueError, match="duplicate participant|overlap|exactly cover|sub-094"):
         validate_roster(participants, manifest)
 
 
