@@ -188,7 +188,7 @@ jobs:
           set -euo pipefail
           dest="results/preprocessing/amica-full-recording/sub-033/run-$GITHUB_RUN_ID"
           mkdir -p "private-results/$dest"
-          cp "$RUN_DIR/private-transfer/"* "private-results/$dest/"
+          cp -a "$RUN_DIR/private-transfer/." "private-results/$dest/"
           git -C private-results config user.name "Public-runner AMICA"
           git -C private-results config user.email "research-bot@example.invalid"
           branch="results/sub033-fullrecording-amica-$GITHUB_RUN_ID"
