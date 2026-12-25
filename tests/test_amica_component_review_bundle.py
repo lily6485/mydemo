@@ -71,6 +71,8 @@ def create_packet_inputs(root: Path, converged: bool = True):
         "amica_input_sha256": sha256(fdt),
         "full_recording": True,
         "convergence_criteria_met": converged,
+        "technical_gate_a_complete": True,
+        "fit_usable_for_component_review": True,
         "recording_duration_seconds": n_samples / sfreq,
         "n_channels": n_channels,
         "n_samples": n_samples,
@@ -110,6 +112,23 @@ def test_component_bundle_is_human_only_and_preserves_native_ids(tmp_path):
 def test_component_bundle_refuses_nonconverged_fit(tmp_path):
     participant, fdt, channels, amica, prep, summary = create_packet_inputs(tmp_path, converged=False)
     with pytest.raises(ValueError, match="explicit convergence"):
+        create_review_bundle(
+            participant_id=participant,
+            fdt=fdt,
+            channels_tsv=channels,
+            amica_dir=amica,
+            summary_path=summary,
+            prep_metadata_path=prep,
+            output_dir=tmp_path / "review",
+        )
+
+
+def test_component_bundle_refuses_incomplete_technical_gate_a(tmp_path):
+    participant, fdt, channels, amica, prep, summary = create_packet_inputs(tmp_path)
+    summary_obj = json.loads(summary.read_text())
+    summary_obj["technical_gate_a_complete"] = False
+    summary.write_text(json.dumps(summary_obj))
+    with pytest.raises(ValueError, match="Technical Gate A is incomplete"):
         create_review_bundle(
             participant_id=participant,
             fdt=fdt,
