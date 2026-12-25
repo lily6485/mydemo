@@ -82,6 +82,8 @@ def create_inputs(tmp_path: Path, converged=True):
         "upstream_amica_commit": AMICA_COMMIT,
         "full_recording": True,
         "convergence_criteria_met": converged,
+        "technical_gate_a_complete": True,
+        "fit_usable_for_component_review": True,
         "amica_input_sha256": sha(input_fdt),
         "n_channels": n_channels,
         "n_samples": n_samples,
@@ -117,6 +119,19 @@ def test_applies_only_human_removed_component_in_streamed_chunks(tmp_path):
 def test_refuses_nonconverged_amica(tmp_path):
     input_fdt, prep, summary, amica, review, _ = create_inputs(tmp_path, converged=False)
     with pytest.raises(ValueError, match="explicit convergence"):
+        apply_reviewed_components(
+            input_fdt=input_fdt, prep_json=prep, summary_json=summary,
+            amica_dir=amica, adjudication_csv=review,
+            output_fdt=tmp_path / "cleaned.fdt",
+        )
+
+
+def test_refuses_incomplete_technical_gate_a(tmp_path):
+    input_fdt, prep, summary, amica, review, _ = create_inputs(tmp_path)
+    summary_obj = json.loads(summary.read_text())
+    summary_obj["technical_gate_a_complete"] = False
+    summary.write_text(json.dumps(summary_obj))
+    with pytest.raises(ValueError, match="Technical Gate A is incomplete"):
         apply_reviewed_components(
             input_fdt=input_fdt, prep_json=prep, summary_json=summary,
             amica_dir=amica, adjudication_csv=review,
