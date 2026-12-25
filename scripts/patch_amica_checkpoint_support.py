@@ -29,6 +29,28 @@ def patch_header(text: str) -> str:
     return replace_once(text, anchor, addition, "header checkpoint counters")
 
 
+def patch_leave_iteration(text: str) -> str:
+    """Record the evaluated LL iteration when AMICA exits before update_params.
+
+    AMICA computes LL(iter) before its stopping checks. On a leave path it
+    exits before update_params, so last_completed_iter otherwise lags the LL
+    history by one and the checkpoint is rejected as internally inconsistent.
+    The saved model is exactly the model whose likelihood was just evaluated.
+    """
+    anchor = """   if (leave) then
+      exit
+   end if
+"""
+    addition = """   if (leave) then
+      ! LL(iter) was evaluated for the current model before the stop test.
+      ! This path exits before update_params, so record the evaluated boundary.
+      if (myrank == 0) last_completed_iter = iter
+      exit
+   end if
+"""
+    return replace_once(text, anchor, addition, "terminal evaluated iteration checkpoint")
+
+
 def patch_source(text: str) -> str:
     # Parse continuation coordinates/counters and restore mutable optimizer
     # scalars separately from the original parameter-file defaults.
@@ -249,6 +271,7 @@ do
    end if
 """
     text = replace_once(text, anchor, addition, "global iteration loop")
+    text = patch_leave_iteration(text)
 
     # After an iteration's parameter update, record that the model state is
     # now the state to resume from. Save it alongside each upstream checkpoint.
