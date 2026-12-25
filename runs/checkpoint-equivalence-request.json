@@ -1,5 +1,5 @@
 {
-  "request_id": "amica-exact-optimizer-resume-v5-100k-cap-and-prod-workflow",
+  "request_id": "checkpoint-equivalence-after-early-stop-boundary-fix-2026-12-25",
   "data_origin": "synthetic_only",
   "run_continuous_reference": true,
   "run_checkpointed_segments": [
