@@ -144,6 +144,10 @@ def create_review_bundle(
     prep = json.loads(prep_metadata_path.read_text(encoding="utf-8"))
     if summary.get("convergence_criteria_met") is not True:
         raise ValueError("AMICA must meet an explicit convergence criterion before component review")
+    if summary.get("technical_gate_a_complete") is not True:
+        raise ValueError("Technical Gate A is incomplete; AMICA is not eligible for human component adjudication")
+    if summary.get("fit_usable_for_component_review") is not True:
+        raise ValueError("AMICA fit is not certified usable for component review")
     if summary.get("full_recording") is not True:
         raise ValueError("Short-window AMICA diagnostics are not eligible for component review")
     if summary.get("participant_id") != participant_id or prep.get("participant_id") != participant_id:
