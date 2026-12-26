@@ -117,6 +117,7 @@ def prepare_patched_source(
             terminal_iteration_checkpoint_fix=terminal_fix,
         )
         patch_initial_random_seed(candidate_dir, seed)
+        write_gnu_vector_math_compat(candidate_dir)
         hashes = {
             name: sha256(candidate_dir / name)
             for name in source_files
