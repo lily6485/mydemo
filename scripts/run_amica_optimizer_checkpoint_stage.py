@@ -314,6 +314,22 @@ def parse_fortran_rng_state(path: Path) -> list[int]:
     return rng_values
 
 
+def validate_resume_restore_log(log_text: str, start_iter: int) -> None:
+    """Validate exact-state restore markers despite Fortran list-directed spacing."""
+    ll_restored = re.search(
+        rf"Restored LL prefix through iteration\\s+{start_iter}(?:\\D|$)",
+        log_text,
+    ) is not None
+    rng_restored = "Restored AMICA RNG checkpoint" in log_text
+    if not ll_restored or not rng_restored:
+        raise RuntimeError(
+            "AMICA exact-state restore markers incomplete: "
+            f"LL_history_restored={ll_restored}, RNG_state_restored={rng_restored}; "
+            "Fortran list-directed integer output may contain variable whitespace. "
+            f"Relevant log tail:\\n{log_text[-8000:]}"
+        )
+
+
 def validate_previous_checkpoint(
     indir: Path, participant_id: str, input_sha: str, total_cap: int, n_channels: int
 ) -> tuple[int, dict[str, str]]:
@@ -591,9 +607,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         if missing:
             raise RuntimeError(f"AMICA exact checkpoint did not load expected model state: {missing}")
     if state is not None:
-        ll_marker = f"Restored LL prefix through iteration {start_iter}"
-        if ll_marker not in log_text or "Restored AMICA RNG checkpoint" not in log_text:
-            raise RuntimeError("AMICA did not restore LL history and RNG state at checkpoint boundary")
+        validate_resume_restore_log(log_text, start_iter)
 
     state_path = outdir / "checkpoint_state.txt"
     rng_path = outdir / "checkpoint_rng_state.txt"
