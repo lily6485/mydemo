@@ -76,7 +76,7 @@ def test_input_param_serializes_global_iteration_coordinates_and_newlines(tmp_pa
         state=state,
     )
     assert text.endswith("\n")
-    assert "\\n" not in text
+    assert "\n" not in text
     rows = text.splitlines()
     assert "max_iter 20000" in rows
     assert "resume_iter 400" in rows
@@ -155,22 +155,22 @@ def test_fortran_rng_checkpoint_accepts_signed_int32_state_words(tmp_path):
     rng = tmp_path / "checkpoint_rng_state.txt"
     values = [-1773993640, 2123045924, -2067329395, 625885089,
               1599246958, 40670565, -1347374959, -1130606893]
-    rng.write_text("8\\n" + "".join(f"{value}\\n" for value in values), encoding="ascii")
+    rng.write_text("8\n" + "".join(f"{value}\n" for value in values), encoding="ascii")
     assert parse_fortran_rng_state(rng) == values
 
 
 def test_fortran_rng_checkpoint_rejects_out_of_range_default_integer(tmp_path):
     rng = tmp_path / "checkpoint_rng_state.txt"
-    rng.write_text("2\\n-2147483649\\n2147483648\\n", encoding="ascii")
+    rng.write_text("2\n-2147483649\n2147483648\n", encoding="ascii")
     with pytest.raises(ValueError, match="signed 32-bit DEFAULT INTEGER range"):
         parse_fortran_rng_state(rng)
 
 
 def test_fortran_rng_checkpoint_rejects_malformed_size_and_non_integer(tmp_path):
     rng = tmp_path / "checkpoint_rng_state.txt"
-    rng.write_text("2\\n1\\n", encoding="ascii")
+    rng.write_text("2\n1\n", encoding="ascii")
     with pytest.raises(ValueError, match="Malformed"):
         parse_fortran_rng_state(rng)
-    rng.write_text("1\\nnot-an-integer\\n", encoding="ascii")
+    rng.write_text("1\nnot-an-integer\n", encoding="ascii")
     with pytest.raises(ValueError, match="non-integer"):
         parse_fortran_rng_state(rng)
