@@ -1,5 +1,5 @@
 {
-  "request_id": "checkpoint-equivalence-after-early-stop-boundary-fix-2026-12-25",
+  "request_id": "checkpoint-source-profile-equivalence-v1",
   "data_origin": "synthetic_only",
   "run_continuous_reference": true,
   "run_checkpointed_segments": [
@@ -13,5 +13,5 @@
   "participant_eeg": false,
   "raw_eeg_transfer": false,
   "prepared_fdt_transfer": false,
-  "reason_for_rerun": "Revalidate the production exact-state runner after setting a 100,000-iteration global cap and integrating it into both sub033 and primary64 workflows."
+  "reason_for_rerun": "Verify current checkpoint patch behavior remains byte-identical across continuous and segmented synthetic AMICA runs after adding exact legacy source-profile selection for previously generated checkpoints."
 }
