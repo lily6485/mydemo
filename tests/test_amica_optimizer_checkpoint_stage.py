@@ -12,6 +12,7 @@ from scripts.run_amica_optimizer_checkpoint_stage import (
     build_input_param,
     parse_checkpoint_state,
     participant_seed,
+    validate_previous_checkpoint,
     patch_initial_random_seed,
     validate_previous_checkpoint,
 )
@@ -147,3 +148,22 @@ def test_parameter_warm_start_checkpoint_is_not_accepted_as_exact_state(tmp_path
     (tmp_path / "amica_stage_summary.json").write_text(json.dumps(summary), encoding="utf-8")
     with pytest.raises(ValueError, match="optimizer_checkpoint_mode"):
         validate_previous_checkpoint(tmp_path, participant, "a" * 64, 20_000, 63)
+
+
+def test_fortran_rng_checkpoint_accepts_signed_int32_state_words(tmp_path):
+    # GNU Fortran DEFAULT INTEGER is signed; RANDOM_SEED(GET=...) can return
+    # negative decimal values when a state word has its high bit set.
+    rng = tmp_path / "checkpoint_rng_state.txt"
+    values = [-1773993640, 2123045924, -2067329395, 625885089,
+              1599246958, 40670565, -1347374959, -1130606893]
+    rng.write_text("8\\n" + "".join(f"{value}\\n" for value in values), encoding="ascii")
+    lines = rng.read_text(encoding="ascii").splitlines()
+    assert int(lines[0]) == len(values)
+    restored = [int(value) for value in lines[1:]]
+    assert restored == values
+    assert all(-(2**31) <= value <= 2**31 - 1 for value in restored)
+
+
+def test_fortran_rng_checkpoint_rejects_values_outside_default_integer_range():
+    values = [-(2**31) - 1, 2**31]
+    assert any(value < -(2**31) or value > 2**31 - 1 for value in values)
