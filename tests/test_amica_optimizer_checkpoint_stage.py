@@ -76,7 +76,7 @@ def test_input_param_serializes_global_iteration_coordinates_and_newlines(tmp_pa
         state=state,
     )
     assert text.endswith("\n")
-    assert "\n" not in text
+    assert "\n\n" not in text
     rows = text.splitlines()
     assert "max_iter 20000" in rows
     assert "resume_iter 400" in rows
