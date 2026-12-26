@@ -1,5 +1,5 @@
 {
-  "request_id": "signed-fortran-rng-checkpoint-regression-v1",
+  "request_id": "signed-fortran-rng-checkpoint-regression-v2",
   "purpose": "synthetic_only_regression",
   "includes_raw_eeg": false,
   "tests": [
