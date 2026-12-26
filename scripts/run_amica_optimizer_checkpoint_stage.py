@@ -171,11 +171,12 @@ def run_logged(command: list[str], cwd: Path, env: dict[str, str], log_path: Pat
 
 
 LEGACY_RUNNER_IMAGE_OS = "ubuntu26"
-LEGACY_RUNNER_IMAGE_VERSION = "20261214.36"
+LEGACY_RUNNER_IMAGE_VERSIONS = {"20261214.36", "20261214.36.1"}
 LEGACY_BUILD_PACKAGES = {
     "gfortran": "4:15.2.0-5ubuntu1",
     "libopenblas0-pthread": "0.3.32+ds-5",
     "libopenmpi40": "5.0.10-1",
+    "binutils": "2.46-3ubuntu2.1",
 }
 
 
@@ -208,13 +209,11 @@ def validate_legacy_checkpoint_build_environment(build_info: dict[str, Any]) -> 
     """Migrate old ASLR-sensitive ldd hashes only in the verified original image."""
     image_os = build_info.get("runner_image_os")
     image_version = build_info.get("runner_image_version")
-    if (image_os, image_version) != (
-        LEGACY_RUNNER_IMAGE_OS, LEGACY_RUNNER_IMAGE_VERSION
-    ):
+    if image_os != LEGACY_RUNNER_IMAGE_OS or image_version not in LEGACY_RUNNER_IMAGE_VERSIONS:
         raise ValueError(
             "Legacy checkpoint has an ASLR-sensitive linked-library hash; "
             "exact migration requires the original pinned runner image "
-            f"{LEGACY_RUNNER_IMAGE_OS}/{LEGACY_RUNNER_IMAGE_VERSION}, got "
+            f"{LEGACY_RUNNER_IMAGE_OS}/{sorted(LEGACY_RUNNER_IMAGE_VERSIONS)}, got "
             f"{image_os}/{image_version}"
         )
     packages = build_info.get("build_packages", {})
