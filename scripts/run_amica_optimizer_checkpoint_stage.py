@@ -178,6 +178,30 @@ def parse_checkpoint_state(path: Path) -> dict[str, str]:
     return state
 
 
+def parse_fortran_rng_state(path: Path) -> list[int]:
+    """Read GNU Fortran DEFAULT INTEGER RNG words without changing their bit patterns."""
+    rng_lines = path.read_text(encoding="ascii").splitlines()
+    if not rng_lines:
+        raise ValueError("Malformed Fortran RNG checkpoint")
+    try:
+        rng_size = int(rng_lines[0])
+    except ValueError as exc:
+        raise ValueError("Malformed Fortran RNG checkpoint size") from exc
+    if rng_size < 1 or len(rng_lines) != rng_size + 1:
+        raise ValueError("Malformed Fortran RNG checkpoint")
+    try:
+        rng_values = [int(value.strip()) for value in rng_lines[1:]]
+    except ValueError as exc:
+        raise ValueError("Fortran RNG checkpoint contains a non-integer state value") from exc
+    # GNU Fortran DEFAULT INTEGER is signed 32-bit. RANDOM_SEED(GET=...) can
+    # legitimately emit negative decimal words when the high bit is set.
+    # Preserve these words exactly; reject only values outside INTEGER range.
+    int32_min, int32_max = -(2**31), 2**31 - 1
+    if any(value < int32_min or value > int32_max for value in rng_values):
+        raise ValueError("Fortran RNG checkpoint state value is outside signed 32-bit DEFAULT INTEGER range")
+    return rng_values
+
+
 def validate_previous_checkpoint(
     indir: Path, participant_id: str, input_sha: str, total_cap: int, n_channels: int
 ) -> tuple[int, dict[str, str]]:
@@ -223,21 +247,7 @@ def validate_previous_checkpoint(
     state = parse_checkpoint_state(state_path)
     if int(state["numeigs"]) != n_components:
         raise ValueError("Checkpoint numeigs does not match the saved W dimension")
-    rng_lines = rng_path.read_text(encoding="ascii").splitlines()
-    if not rng_lines or int(rng_lines[0]) < 1 or len(rng_lines) != int(rng_lines[0]) + 1:
-        raise ValueError("Malformed Fortran RNG checkpoint")
-    try:
-        rng_values = [int(value.strip()) for value in rng_lines[1:]]
-    except ValueError as exc:
-        raise ValueError("Fortran RNG checkpoint contains a non-integer state value") from exc
-    # Fortran RANDOM_SEED stores DEFAULT INTEGER values. With GNU Fortran's
-    # signed 32-bit DEFAULT INTEGER, valid RNG state words may have the high
-    # bit set and therefore be serialized as negative decimal integers.
-    # Preserve those signed words exactly; reject only values that cannot be
-    # represented by the compiler's 32-bit DEFAULT INTEGER.
-    int32_min, int32_max = -(2**31), 2**31 - 1
-    if any(value < int32_min or value > int32_max for value in rng_values):
-        raise ValueError("Fortran RNG checkpoint state value is outside signed 32-bit DEFAULT INTEGER range")
+    rng_values = parse_fortran_rng_state(rng_path)
     ll = np.fromfile(indir / "LL", dtype="<f8")
     completed = int(state["completed_iter"])
     if ll.size != total_cap or completed > total_cap:
