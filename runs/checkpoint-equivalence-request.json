@@ -1,5 +1,5 @@
 {
-  "request_id": "checkpoint-source-profile-equivalence-v1",
+  "request_id": "checkpoint-equivalence-stable-build-fingerprint-v2",
   "data_origin": "synthetic_only",
   "run_continuous_reference": true,
   "run_checkpointed_segments": [
@@ -13,5 +13,5 @@
   "participant_eeg": false,
   "raw_eeg_transfer": false,
   "prepared_fdt_transfer": false,
-  "reason_for_rerun": "Verify current checkpoint patch behavior remains byte-identical across continuous and segmented synthetic AMICA runs after adding exact legacy source-profile selection for previously generated checkpoints."
+  "reason_for_rerun": "Confirm the production binary and exact-state continuation remain byte-identical after replacing ASLR-sensitive ldd fingerprints with normalized library and pinned runner-image fingerprints."
 }
