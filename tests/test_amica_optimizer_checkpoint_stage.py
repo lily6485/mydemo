@@ -19,7 +19,6 @@ from scripts.run_amica_optimizer_checkpoint_stage import (
     validate_previous_checkpoint,
     validate_resume_restore_log,
     patch_initial_random_seed,
-    validate_previous_checkpoint,
 )
 
 def test_checkpoint_patch_profile_requires_exact_source_fingerprint():
@@ -228,8 +227,8 @@ def test_fortran_rng_checkpoint_rejects_malformed_size_and_non_integer(tmp_path)
 
 def test_resume_restore_log_accepts_fortran_list_directed_integer_spacing():
     log = (
-        " Restored LL prefix through iteration          400\\n"
-        " Restored AMICA RNG checkpoint with seed vector size            8\\n"
+        " Restored LL prefix through iteration          400\n"
+        " Restored AMICA RNG checkpoint with seed vector size            8\n"
     )
     validate_resume_restore_log(log, 400)
 
@@ -237,5 +236,5 @@ def test_resume_restore_log_accepts_fortran_list_directed_integer_spacing():
 def test_resume_restore_log_rejects_missing_exact_state_restore():
     with pytest.raises(RuntimeError, match="LL_history_restored=False"):
         validate_resume_restore_log(
-            "Restored AMICA RNG checkpoint with seed vector size 8\\n", 400
+            "Restored AMICA RNG checkpoint with seed vector size 8\n", 400
         )
