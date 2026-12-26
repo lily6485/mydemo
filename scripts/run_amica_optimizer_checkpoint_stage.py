@@ -80,6 +80,54 @@ end block"""
     source_path.write_text(source.replace(old, replacement, 1), encoding="utf-8")
 
 
+def choose_checkpoint_patch_profile(
+    expected_hashes: dict[str, str] | None,
+    candidate_hashes: dict[str, dict[str, str]],
+) -> str:
+    """Select only a source patch whose exact files match the archived checkpoint."""
+    if expected_hashes is None:
+        return "current"
+    for profile in ("current", "legacy"):
+        if candidate_hashes.get(profile) == expected_hashes:
+            return profile
+    raise ValueError(
+        "No supported AMICA source-patch profile exactly matches the checkpoint "
+        f"fingerprint; candidates={candidate_hashes}, expected={expected_hashes}"
+    )
+
+
+def prepare_patched_source(
+    upstream_source_dir: Path,
+    build_dir: Path,
+    seed: int,
+    expected_hashes: dict[str, str] | None,
+) -> tuple[Path, dict[str, str], str]:
+    """Recreate the exact source patch used by a checkpoint before compiling."""
+    source_files = (
+        "amica17.f90", "amica17_header.f90", "funmod2.f90", "vrda_gnu_compat.f90"
+    )
+    candidate_hashes: dict[str, dict[str, str]] = {}
+    candidate_dirs: dict[str, Path] = {}
+    profiles = (("current", True), ("legacy", False)) if expected_hashes is not None else (("current", True),)
+    for profile, terminal_fix in profiles:
+        candidate_dir = build_dir / f"patched-amica-source-{profile}"
+        apply_patch(
+            upstream_source_dir,
+            candidate_dir,
+            terminal_iteration_checkpoint_fix=terminal_fix,
+        )
+        patch_initial_random_seed(candidate_dir, seed)
+        hashes = {
+            name: sha256(candidate_dir / name)
+            for name in source_files
+            if (candidate_dir / name).is_file()
+        }
+        candidate_hashes[profile] = hashes
+        candidate_dirs[profile] = candidate_dir
+    selected = choose_checkpoint_patch_profile(expected_hashes, candidate_hashes)
+    return candidate_dirs[selected], candidate_hashes[selected], selected
+
+
 def write_gnu_vector_math_compat(source_dir: Path) -> None:
     """Supply exact elementwise standard double-precision log/exp calls for GNU builds."""
     code = """subroutine vrda_log(n, x, y)
@@ -406,9 +454,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     outdir.mkdir(parents=True, exist_ok=True)
     build_dir = outdir / "build"
     build_dir.mkdir()
-    patched_source = build_dir / "patched-amica-source"
-    apply_patch(args.upstream_source_dir, patched_source)
-    patch_initial_random_seed(patched_source, seed)
+    expected_patch_hashes = None
+    if previous is not None:
+        previous_summary = json.loads(
+            (previous / "amica_stage_summary.json").read_text(encoding="utf-8")
+        )
+        expected_patch_hashes = previous_summary.get("patched_source_sha256")
+    patched_source, patched_source_hashes, patch_profile = prepare_patched_source(
+        args.upstream_source_dir, build_dir, seed, expected_patch_hashes
+    )
     env = os.environ.copy()
     env["OMP_NUM_THREADS"] = str(args.threads)
     env["OMP_DYNAMIC"] = "FALSE"
@@ -416,11 +470,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     env["MKL_NUM_THREADS"] = "1"
     binary = build_dir / "amica17-checkpoint"
     build_info = compile_checkpoint_binary(patched_source, binary, args.compiler, env)
-    patched_source_hashes = {
-        name: sha256(patched_source / name)
-        for name in ("amica17.f90", "amica17_header.f90", "funmod2.f90", "vrda_gnu_compat.f90")
-        if (patched_source / name).is_file()
-    }
+    print(f"AMICA_CHECKPOINT_PATCH_PROFILE={patch_profile}", flush=True)
+    print(f"AMICA_PATCHED_SOURCE_SHA256={json.dumps(patched_source_hashes, sort_keys=True)}", flush=True)
     if previous is not None:
         previous_summary = json.loads((previous / "amica_stage_summary.json").read_text(encoding="utf-8"))
         if int(previous_summary.get("random_seed", -1)) != seed:
