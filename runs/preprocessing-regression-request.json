@@ -1,5 +1,5 @@
 {
-  "request_id": "stable-linked-library-fingerprint-regression-v2",
+  "request_id": "legacy-runner-patch-revision-migration-regression-v3",
   "purpose": "synthetic_only_regression",
   "includes_raw_eeg": false,
   "tests": [
