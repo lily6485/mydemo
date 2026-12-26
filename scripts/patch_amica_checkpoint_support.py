@@ -51,7 +51,7 @@ def patch_leave_iteration(text: str) -> str:
     return replace_once(text, anchor, addition, "terminal evaluated iteration checkpoint")
 
 
-def patch_source(text: str) -> str:
+def patch_source(text: str, *, terminal_iteration_checkpoint_fix: bool = True) -> str:
     # Parse continuation coordinates/counters and restore mutable optimizer
     # scalars separately from the original parameter-file defaults.
     anchor = """     case('max_iter')
@@ -271,7 +271,8 @@ do
    end if
 """
     text = replace_once(text, anchor, addition, "global iteration loop")
-    text = patch_leave_iteration(text)
+    if terminal_iteration_checkpoint_fix:
+        text = patch_leave_iteration(text)
 
     # After an iteration's parameter update, record that the model state is
     # now the state to resume from. Save it alongside each upstream checkpoint.
@@ -403,14 +404,22 @@ end program main
     return replace_once(text, anchor, addition, "checkpoint state subroutine")
 
 
-def apply_patch(source_dir: Path, output_dir: Path) -> None:
+def apply_patch(
+    source_dir: Path,
+    output_dir: Path,
+    *,
+    terminal_iteration_checkpoint_fix: bool = True,
+) -> None:
     source_dir = source_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     source_path = source_dir / "amica17.f90"
     header_path = source_dir / "amica17_header.f90"
     if not source_path.is_file() or not header_path.is_file():
         raise FileNotFoundError("Pinned AMICA source directory lacks amica17.f90/header")
-    source = patch_source(source_path.read_text(encoding="utf-8"))
+    source = patch_source(
+        source_path.read_text(encoding="utf-8"),
+        terminal_iteration_checkpoint_fix=terminal_iteration_checkpoint_fix,
+    )
     header = patch_header(header_path.read_text(encoding="utf-8"))
     (output_dir / "amica17.f90").write_text(source, encoding="utf-8")
     (output_dir / "amica17_header.f90").write_text(header, encoding="utf-8")
