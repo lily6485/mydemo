@@ -58,6 +58,7 @@ def test_legacy_linked_library_hash_migration_requires_original_image_and_packag
             "gfortran": "4:15.2.0-5ubuntu1",
             "libopenblas0-pthread": "0.3.32+ds-5",
             "libopenmpi40": "5.0.10-1",
+            "binutils": "2.46-3ubuntu2.1",
         },
     }
     validate_legacy_checkpoint_build_environment(build)
