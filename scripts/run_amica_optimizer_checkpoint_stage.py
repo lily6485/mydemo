@@ -317,7 +317,7 @@ def parse_fortran_rng_state(path: Path) -> list[int]:
 def validate_resume_restore_log(log_text: str, start_iter: int) -> None:
     """Validate exact-state restore markers despite Fortran list-directed spacing."""
     ll_restored = re.search(
-        rf"Restored LL prefix through iteration\s+{start_iter}(?:\\D|$)",
+        rf"Restored LL prefix through iteration\s+{start_iter}(?:\D|$)",
         log_text,
     ) is not None
     rng_restored = "Restored AMICA RNG checkpoint" in log_text
