@@ -11,6 +11,8 @@ from scripts.run_amica_optimizer_checkpoint_stage import (
     TOTAL_ITERATION_CAP_DEFAULT,
     build_input_param,
     choose_checkpoint_patch_profile,
+    normalize_linked_libraries,
+    validate_legacy_checkpoint_build_environment,
     parse_checkpoint_state,
     parse_fortran_rng_state,
     participant_seed,
@@ -34,6 +36,34 @@ def test_checkpoint_patch_profile_requires_exact_source_fingerprint():
             {"amica17.f90": "unknown"},
             {"current": current, "legacy": legacy},
         )
+
+
+def test_linked_library_fingerprint_normalization_ignores_aslr_addresses():
+    first = [
+        "linux-vdso.so.1 (0x00007ffc12340000)",
+        "libopenblas.so.0 => /lib/x86_64-linux-gnu/libopenblas.so.0 (0x00007f1234000000)",
+    ]
+    second = [
+        "linux-vdso.so.1 (0x00007fff98760000)",
+        "libopenblas.so.0 => /lib/x86_64-linux-gnu/libopenblas.so.0 (0x00007f9876000000)",
+    ]
+    assert normalize_linked_libraries(first) == normalize_linked_libraries(second)
+
+
+def test_legacy_linked_library_hash_migration_requires_original_image_and_packages():
+    build = {
+        "runner_image_os": "ubuntu26",
+        "runner_image_version": "20261214.36",
+        "build_packages": {
+            "gfortran": "4:15.2.0-5ubuntu1",
+            "libopenblas0-pthread": "0.3.32+ds-5",
+            "libopenmpi40": "5.0.10-1",
+        },
+    }
+    validate_legacy_checkpoint_build_environment(build)
+    build["runner_image_version"] = "20261215.1"
+    with pytest.raises(ValueError, match="original pinned runner image"):
+        validate_legacy_checkpoint_build_environment(build)
 
 
 def test_total_iteration_cap_allows_long_convergence_runs():
