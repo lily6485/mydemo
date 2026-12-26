@@ -170,6 +170,61 @@ def run_logged(command: list[str], cwd: Path, env: dict[str, str], log_path: Pat
         )
 
 
+LEGACY_RUNNER_IMAGE_OS = "ubuntu26"
+LEGACY_RUNNER_IMAGE_VERSION = "20261214.36"
+LEGACY_BUILD_PACKAGES = {
+    "gfortran": "4:15.2.0-5ubuntu1",
+    "libopenblas0-pthread": "0.3.32+ds-5",
+    "libopenmpi40": "5.0.10-1",
+}
+
+
+def normalize_linked_libraries(lines: list[str]) -> list[str]:
+    """Remove process-specific ASLR addresses from ldd output."""
+    normalized = [
+        re.sub(r"\s+\(0x[0-9a-fA-F]+\)$", "", line.strip())
+        for line in lines
+        if line.strip()
+    ]
+    return sorted(normalized)
+
+
+def current_build_packages() -> dict[str, str]:
+    packages = {}
+    for package in LEGACY_BUILD_PACKAGES:
+        version = subprocess.run(
+            ["dpkg-query", "-W", "-f=\${Version}", package],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        if not version:
+            raise RuntimeError(f"Cannot determine installed build package version: {package}")
+        packages[package] = version
+    return packages
+
+
+def validate_legacy_checkpoint_build_environment(build_info: dict[str, Any]) -> None:
+    """Migrate old ASLR-sensitive ldd hashes only in the verified original image."""
+    image_os = build_info.get("runner_image_os")
+    image_version = build_info.get("runner_image_version")
+    if (image_os, image_version) != (
+        LEGACY_RUNNER_IMAGE_OS, LEGACY_RUNNER_IMAGE_VERSION
+    ):
+        raise ValueError(
+            "Legacy checkpoint has an ASLR-sensitive linked-library hash; "
+            "exact migration requires the original pinned runner image "
+            f"{LEGACY_RUNNER_IMAGE_OS}/{LEGACY_RUNNER_IMAGE_VERSION}, got "
+            f"{image_os}/{image_version}"
+        )
+    packages = build_info.get("build_packages", {})
+    if packages != LEGACY_BUILD_PACKAGES:
+        raise ValueError(
+            "Legacy checkpoint linked-library migration requires the exact "
+            f"original build package versions; got {packages}"
+        )
+
+
 def compile_checkpoint_binary(
     source_dir: Path, binary: Path, compiler: str, env: dict[str, str]
 ) -> dict[str, Any]:
@@ -193,9 +248,13 @@ def compile_checkpoint_binary(
     compiler_version = subprocess.run(
         [compiler, "--version"], check=True, capture_output=True, text=True
     ).stdout.splitlines()[0]
-    linked_libraries = subprocess.run(
+    linked_libraries_raw = subprocess.run(
         ["ldd", str(binary)], check=True, capture_output=True, text=True
     ).stdout.strip().splitlines()
+    linked_libraries = normalize_linked_libraries(linked_libraries_raw)
+    image_os = os.environ.get("ImageOS")
+    image_version = os.environ.get("ImageVersion")
+    packages = current_build_packages()
     return {
         "compiler": compiler,
         "compiler_version": compiler_version,
@@ -204,6 +263,11 @@ def compile_checkpoint_binary(
         "binary_sha256": sha256(binary),
         "linked_libraries": linked_libraries,
         "linked_libraries_sha256": hashlib.sha256("\\n".join(linked_libraries).encode()).hexdigest(),
+        "linked_libraries_raw_sha256": hashlib.sha256("\\n".join(linked_libraries_raw).encode()).hexdigest(),
+        "linked_libraries_fingerprint_version": 2,
+        "runner_image_os": image_os,
+        "runner_image_version": image_version,
+        "build_packages": packages,
         "compile_steps": logs,
     }
 
@@ -485,8 +549,21 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             raise ValueError("Exact checkpoint patched source fingerprint differs from this build")
         if previous_summary.get("compiler_version") != build_info["compiler_version"]:
             raise ValueError("Exact checkpoint compiler version differs from the previous stage")
-        if previous_summary.get("linked_libraries_sha256") != build_info["linked_libraries_sha256"]:
-            raise ValueError("Exact checkpoint linked library fingerprint differs from the previous stage")
+        if previous_summary.get("linked_libraries_fingerprint_version") == 2:
+            if previous_summary.get("linked_libraries_sha256") != build_info["linked_libraries_sha256"]:
+                raise ValueError("Exact checkpoint linked library fingerprint differs from the previous stage")
+            if previous_summary.get("runner_image_os") != build_info["runner_image_os"]:
+                raise ValueError("Exact checkpoint runner image OS differs from the previous stage")
+            if previous_summary.get("runner_image_version") != build_info["runner_image_version"]:
+                raise ValueError("Exact checkpoint runner image version differs from the previous stage")
+            if previous_summary.get("build_packages") != build_info["build_packages"]:
+                raise ValueError("Exact checkpoint build package versions differ from the previous stage")
+        else:
+            validate_legacy_checkpoint_build_environment(build_info)
+            print(
+                "LEGACY_LINKED_LIBRARY_FINGERPRINT_MIGRATION=verified-original-image-and-packages",
+                flush=True,
+            )
 
     param = outdir / "input.param"
     param.write_text(
@@ -616,6 +693,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "compiler_version": build_info["compiler_version"],
         "compile_flags": build_info["flags"],
         "linked_libraries_sha256": build_info["linked_libraries_sha256"],
+        "linked_libraries_raw_sha256": build_info["linked_libraries_raw_sha256"],
+        "linked_libraries_fingerprint_version": 2,
+        "linked_libraries": build_info["linked_libraries"],
+        "runner_image_os": build_info["runner_image_os"],
+        "runner_image_version": build_info["runner_image_version"],
+        "build_packages": build_info["build_packages"],
         "patched_source_sha256": patched_source_hashes,
         "stop_reason": stop_reason,
         "convergence_criteria_met": converged,
@@ -637,6 +720,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "compiler": build_info["compiler"],
         "compile_flags": build_info["flags"],
         "binary_sha256": build_info["binary_sha256"],
+        "linked_libraries_sha256": build_info["linked_libraries_sha256"],
+        "linked_libraries_raw_sha256": build_info["linked_libraries_raw_sha256"],
+        "linked_libraries_fingerprint_version": 2,
+        "linked_libraries": build_info["linked_libraries"],
+        "runner_image_os": build_info["runner_image_os"],
+        "runner_image_version": build_info["runner_image_version"],
+        "build_packages": build_info["build_packages"],
         "patched_source_sha256": summary["patched_source_sha256"],
         "model_or_estimator_changed": False,
         "declared_analysis_settings_changed": False
