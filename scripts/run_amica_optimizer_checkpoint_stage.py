@@ -193,7 +193,7 @@ def current_build_packages() -> dict[str, str]:
     packages = {}
     for package in LEGACY_BUILD_PACKAGES:
         version = subprocess.run(
-            ["dpkg-query", "-W", "-f=\${Version}", package],
+            ["dpkg-query", "-W", "-f=${Version}", package],
             check=True,
             capture_output=True,
             text=True,
