@@ -11,6 +11,7 @@ from scripts.run_amica_optimizer_checkpoint_stage import (
     TOTAL_ITERATION_CAP_DEFAULT,
     build_input_param,
     parse_checkpoint_state,
+    parse_fortran_rng_state,
     participant_seed,
     validate_previous_checkpoint,
     patch_initial_random_seed,
@@ -151,19 +152,25 @@ def test_parameter_warm_start_checkpoint_is_not_accepted_as_exact_state(tmp_path
 
 
 def test_fortran_rng_checkpoint_accepts_signed_int32_state_words(tmp_path):
-    # GNU Fortran DEFAULT INTEGER is signed; RANDOM_SEED(GET=...) can return
-    # negative decimal values when a state word has its high bit set.
     rng = tmp_path / "checkpoint_rng_state.txt"
     values = [-1773993640, 2123045924, -2067329395, 625885089,
               1599246958, 40670565, -1347374959, -1130606893]
     rng.write_text("8\\n" + "".join(f"{value}\\n" for value in values), encoding="ascii")
-    lines = rng.read_text(encoding="ascii").splitlines()
-    assert int(lines[0]) == len(values)
-    restored = [int(value) for value in lines[1:]]
-    assert restored == values
-    assert all(-(2**31) <= value <= 2**31 - 1 for value in restored)
+    assert parse_fortran_rng_state(rng) == values
 
 
-def test_fortran_rng_checkpoint_rejects_values_outside_default_integer_range():
-    values = [-(2**31) - 1, 2**31]
-    assert any(value < -(2**31) or value > 2**31 - 1 for value in values)
+def test_fortran_rng_checkpoint_rejects_out_of_range_default_integer(tmp_path):
+    rng = tmp_path / "checkpoint_rng_state.txt"
+    rng.write_text("2\\n-2147483649\\n2147483648\\n", encoding="ascii")
+    with pytest.raises(ValueError, match="signed 32-bit DEFAULT INTEGER range"):
+        parse_fortran_rng_state(rng)
+
+
+def test_fortran_rng_checkpoint_rejects_malformed_size_and_non_integer(tmp_path):
+    rng = tmp_path / "checkpoint_rng_state.txt"
+    rng.write_text("2\\n1\\n", encoding="ascii")
+    with pytest.raises(ValueError, match="Malformed"):
+        parse_fortran_rng_state(rng)
+    rng.write_text("1\\nnot-an-integer\\n", encoding="ascii")
+    with pytest.raises(ValueError, match="non-integer"):
+        parse_fortran_rng_state(rng)
