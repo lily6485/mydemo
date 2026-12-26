@@ -1,5 +1,5 @@
 {
-  "request_id": "checkpoint-equivalence-stable-build-fingerprint-v2",
+  "request_id": "checkpoint-equivalence-legacy-runner-patch-revision-v3",
   "data_origin": "synthetic_only",
   "run_continuous_reference": true,
   "run_checkpointed_segments": [
@@ -13,5 +13,5 @@
   "participant_eeg": false,
   "raw_eeg_transfer": false,
   "prepared_fdt_transfer": false,
-  "reason_for_rerun": "Confirm the production binary and exact-state continuation remain byte-identical after replacing ASLR-sensitive ldd fingerprints with normalized library and pinned runner-image fingerprints."
+  "reason_for_rerun": "Reconfirm byte-identical synthetic optimizer continuation after adding the original runner-image patch revision and linker package to the strict legacy checkpoint compatibility gate."
 }
