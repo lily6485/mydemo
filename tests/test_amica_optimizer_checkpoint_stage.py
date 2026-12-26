@@ -10,6 +10,7 @@ from scripts.run_amica_optimizer_checkpoint_stage import (
     DATASET_COMMIT,
     TOTAL_ITERATION_CAP_DEFAULT,
     build_input_param,
+    choose_checkpoint_patch_profile,
     parse_checkpoint_state,
     parse_fortran_rng_state,
     participant_seed,
@@ -17,6 +18,23 @@ from scripts.run_amica_optimizer_checkpoint_stage import (
     patch_initial_random_seed,
     validate_previous_checkpoint,
 )
+
+def test_checkpoint_patch_profile_requires_exact_source_fingerprint():
+    current = {"amica17.f90": "current-a", "amica17_header.f90": "header"}
+    legacy = {"amica17.f90": "legacy-a", "amica17_header.f90": "header"}
+    assert choose_checkpoint_patch_profile(None, {"current": current}) == "current"
+    assert choose_checkpoint_patch_profile(
+        legacy, {"current": current, "legacy": legacy}
+    ) == "legacy"
+    assert choose_checkpoint_patch_profile(
+        current, {"current": current, "legacy": legacy}
+    ) == "current"
+    with pytest.raises(ValueError, match="No supported AMICA source-patch profile"):
+        choose_checkpoint_patch_profile(
+            {"amica17.f90": "unknown"},
+            {"current": current, "legacy": legacy},
+        )
+
 
 def test_total_iteration_cap_allows_long_convergence_runs():
     assert TOTAL_ITERATION_CAP_DEFAULT == 100_000
