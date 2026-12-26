@@ -230,8 +230,14 @@ def validate_previous_checkpoint(
         rng_values = [int(value.strip()) for value in rng_lines[1:]]
     except ValueError as exc:
         raise ValueError("Fortran RNG checkpoint contains a non-integer state value") from exc
-    if any(value < 0 for value in rng_values):
-        raise ValueError("Fortran RNG checkpoint contains a negative state value")
+    # Fortran RANDOM_SEED stores DEFAULT INTEGER values. With GNU Fortran's
+    # signed 32-bit DEFAULT INTEGER, valid RNG state words may have the high
+    # bit set and therefore be serialized as negative decimal integers.
+    # Preserve those signed words exactly; reject only values that cannot be
+    # represented by the compiler's 32-bit DEFAULT INTEGER.
+    int32_min, int32_max = -(2**31), 2**31 - 1
+    if any(value < int32_min or value > int32_max for value in rng_values):
+        raise ValueError("Fortran RNG checkpoint state value is outside signed 32-bit DEFAULT INTEGER range")
     ll = np.fromfile(indir / "LL", dtype="<f8")
     completed = int(state["completed_iter"])
     if ll.size != total_cap or completed > total_cap:
