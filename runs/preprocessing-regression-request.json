@@ -1,5 +1,5 @@
 {
-  "request_id": "checkpoint-source-profile-resume-regression-v1",
+  "request_id": "stable-linked-library-fingerprint-regression-v2",
   "purpose": "synthetic_only_regression",
   "includes_raw_eeg": false,
   "tests": [
@@ -9,6 +9,7 @@
     "tests/test_amica_component_review_bundle.py",
     "tests/test_apply_reviewed_amica_components.py",
     "tests/test_amica_optimizer_checkpoint_stage.py",
-    "tests/test_amica_checkpoint_patch.py"
+    "tests/test_amica_checkpoint_patch.py",
+    "tests/test_amica_optimizer_checkpoint_stage.py"
   ]
 }
