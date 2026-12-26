@@ -1,5 +1,5 @@
 {
-  "request_id": "signed-fortran-rng-checkpoint-regression-v3",
+  "request_id": "checkpoint-source-profile-resume-regression-v1",
   "purpose": "synthetic_only_regression",
   "includes_raw_eeg": false,
   "tests": [
@@ -7,6 +7,8 @@
     "tests/test_prepare_fullrecording_amica_input.py",
     "tests/test_validate_primary_amica_cohort.py",
     "tests/test_amica_component_review_bundle.py",
-    "tests/test_apply_reviewed_amica_components.py"
+    "tests/test_apply_reviewed_amica_components.py",
+    "tests/test_amica_optimizer_checkpoint_stage.py",
+    "tests/test_amica_checkpoint_patch.py"
   ]
 }
