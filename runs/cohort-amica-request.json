@@ -1,5 +1,5 @@
 {
-  "request_id": "primary64-targeted-exact-source-and-library-recovery-sub079-sub096-v4",
+  "request_id": "primary64-targeted-exact-state-recovery-sub079-sub096-v5",
   "participant_cohort": "configs/primary_amica_cohort.json",
   "dataset_commit": "2b2929557878cbd1278c7ef5281f6f875b74152a",
   "amica_commit": "2b364cd4a995c057a06409de55f0b8ada8a0f1d8",
@@ -69,7 +69,7 @@
     "sub-097",
     "sub-098"
   ],
-  "exclusion_reason": "This execution is a targeted recovery of the two participants whose prior exact-state continuation was blocked by signed Fortran RNG parsing, source-patch fingerprint mismatch, and an ASLR-sensitive linked-library hash. The frozen primary cohort remains all 64 participants; the other 62 are excluded from this execution only and are not scientifically excluded.",
+  "exclusion_reason": "This execution is a targeted recovery of the two participants whose prior exact-state continuation was blocked by signed Fortran RNG parsing, legacy source-patch compatibility, and ASLR-sensitive linked-library fingerprints. The frozen primary cohort remains all 64 participants; the other 62 are excluded from this execution only and are not scientifically excluded.",
   "checkpoint_policy": "one private branch per participant; exact optimizer and Fortran RNG state; fixed total_iter_cap 100000; 400-iteration stages",
   "raw_eeg_transfer": false,
   "prepared_fdt_transfer": false,
