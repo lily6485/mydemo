@@ -120,11 +120,16 @@ jobs:
           assert report["n_raw_blocks"] == 10, report
           assert report["iteration_records"] == 15, report
           assert report["offset_audit_records"] == 1, report
+          assert report["block_offset_records"] == 10, report
+          offsets=pd.read_csv(root/"pursue_circular_shift_block_offsets.tsv.gz",sep="\\t")
+          assert len(offsets) == 10
+          assert offsets.offset_trials.between(1,39).all()
           print(json.dumps({
               "status":"PURSUE_CIRCULAR_SHIFT_TWO_SUBJECT_SMOKE_PASS",
               "subjects":report["n_raw_subjects"],
               "raw_trials":report["n_raw_trials"],
               "original_40_trial_blocks":report["n_raw_blocks"],
-              "iteration_records":report["iteration_records"]
+              "iteration_records":report["iteration_records"],
+              "block_offset_records":report["block_offset_records"]
           },indent=2))
           PY
