@@ -7,7 +7,7 @@
   "source_dataset_commit": "e23b1711983de2561c7dc40cc2736ed346a8d651",
   "compute_repository": "lily6485/mydemo",
   "compute_branch": "compute/surprise-eeg-pursue",
-  "implementation_commit": "c186230f56f8312864878351d2341ab22bb99ab1",
+  "implementation_commit": "4f4f250255c3fa946912e0751576c7aedcfc0369",
   "workflow": ".github/workflows/pursue-circular-shift-full.yml",
   "protocol": "Rotate all 15 frozen candidate predictor columns jointly by independent uniform nonzero circular offsets 1..39 within each original participant x 40-trial block; rotate complete raw blocks before applying included_primary; keep outcomes, trial identities and nuisance variables fixed; evaluate frozen candidate families using LOSO.",
   "expected_complete_subjects": 270,
@@ -16,5 +16,7 @@
   "expected_iteration_model_records": 30000,
   "expected_replicate_block_offset_records": 2700000,
   "private_archive_repository": "lily6485/cogsci2027-surprise-20",
-  "note": "Run only in public repository. Do not start compute workflows in the private repository."
+  "note": "Run only in public repository. Do not start compute workflows in the private repository.",
+  "smoke_validation_run": 52522554818,
+  "smoke_validation_status": "passed"
 }
