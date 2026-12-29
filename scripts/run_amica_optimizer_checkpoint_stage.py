@@ -491,8 +491,8 @@ def build_input_param(
 
 def parse_last_iteration_record(log_text: str) -> dict[str, float | int]:
     pattern = re.compile(
-        r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+"
-        r"LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)"
+        r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+"
+        r"LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)"
     )
     matches = [pattern.match(line) for line in log_text.splitlines()]
     matches = [match for match in matches if match]
@@ -548,8 +548,8 @@ def reconcile_legacy_terminal_iteration(
         )
     text = state_path.read_text(encoding="ascii")
     updated, count = re.subn(
-        r"(?m)^(\\s*completed_iter\\s+)\\d+(\\s*)$",
-        rf"\\g<1>{completed}\\g<2>",
+        r"(?m)^(\s*completed_iter\s+)\d+(\s*)$",
+        rf"\g<1>{completed}\g<2>",
         text,
         count=1,
     )
