@@ -111,6 +111,7 @@ jobs:
             --reps 1 --seed 20261229 --allow-small-cohort
           python - "$RUNNER_TEMP/pursue_shift_smoke" <<'PY'
           import json, pathlib, sys
+          import pandas as pd
           root=pathlib.Path(sys.argv[1])
           report=json.loads((root/"pursue_circular_shift_report.json").read_text())
           assert report["status"] == "PASS", report
