@@ -7,5 +7,5 @@
     "archive/*"
   ],
   "purpose": "preserve existing exact-state AMICA checkpoints and derived outputs before retargeting the public workflow",
-  "attempt": 3
+  "attempt": 4
 }
