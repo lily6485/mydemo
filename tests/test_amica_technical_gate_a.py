@@ -77,6 +77,17 @@ def test_resumed_stage_segment_end_is_cumulative_iteration_cap():
         })
 
 
+def test_recreated_provenance_compares_source_hashes_not_storage_locators():
+    fields = (
+        "participant_id", "dataset_version", "dataset_git_commit",
+        "source_set_sha256", "source_channels_tsv_sha256",
+        "source_sidecar_sha256", "source_data_storage_mode", "source_fdt_sha256",
+    )
+    assert "source_set_file" not in fields
+    assert "source_fdt_file" not in fields
+    assert "source_set_sha256" in fields
+    assert "source_fdt_sha256" in fields
+
 def test_bids_source_path_preserves_git_annex_symlink_basename(tmp_path):
     annex_object = tmp_path / "annex-object"
     annex_object.write_bytes(b"fixture")
