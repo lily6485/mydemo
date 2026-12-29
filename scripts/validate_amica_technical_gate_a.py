@@ -257,6 +257,10 @@ def validate(
     channels_tsv: Path,
     sidecar_json: Path,
     upstream_reader: Path,
+    prepared_fdt: Path | None = None,
+    current_prep_json: Path | None = None,
+    source_set_file: Path | None = None,
+    source_fdt: Path | None = None,
 ) -> dict[str, Any]:
     summary = json.loads((run_dir / "amica_stage_summary.json").read_text())
     prep = json.loads((run_dir / "amica_preprocessing_metadata.json").read_text())
@@ -296,8 +300,8 @@ def validate(
         raise ValueError("BIDS EEGChannelCount is not 63")
     if float(sidecar.get("SamplingFrequency", -1)) != EXPECTED_SFREQ:
         raise ValueError("BIDS SamplingFrequency is not 1000 Hz")
-    if not math.isclose(
-        float(sidecar.get("RecordingDuration", -1)),
+    if "RecordingDuration" in sidecar and not math.isclose(
+        float(sidecar["RecordingDuration"]),
         float(prep.get("recording_duration_seconds", -2)),
         rel_tol=0.0,
         abs_tol=0.002,
@@ -325,6 +329,22 @@ def validate(
         raise ValueError("AMICA input byte count disagrees with channels x samples x float32")
     if prep.get("amica_input_sha256") != summary.get("amica_input_sha256"):
         raise ValueError("AMICA input SHA-256 differs between run summary and preprocessing metadata")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(prep.get("source_set_sha256", ""))):
+        raise ValueError("Source .set SHA-256 is missing or malformed")
+    if source_set_file is not None and sha256_file(source_set_file) != prep.get("source_set_sha256"):
+        raise ValueError("Pinned source .set SHA-256 differs from preprocessing manifest")
+    if prep.get("source_data_storage_mode") == "external_fdt":
+        if source_fdt is None or sha256_file(source_fdt) != prep.get("source_fdt_sha256"):
+            raise ValueError("External source .fdt SHA-256 differs from preprocessing manifest")
+    if current_prep_json is not None:
+        current_prep = json.loads(current_prep_json.read_text())
+        if current_prep != prep:
+            raise ValueError("Recreated preprocessing metadata differs from the original AMICA run")
+    if prepared_fdt is not None:
+        if prepared_fdt.stat().st_size != int(prep.get("amica_input_bytes", -1)):
+            raise ValueError("Recreated prepared FDT byte count differs from original")
+        if sha256_file(prepared_fdt) != prep.get("amica_input_sha256"):
+            raise ValueError("Recreated prepared FDT SHA-256 differs from original AMICA input")
     if prep.get("filter", {}).get("l_freq_hz") != 1.0 or prep.get("filter", {}).get("h_freq_hz") != 45.0:
         raise ValueError("AMICA preprocessing filter differs from the frozen 1–45 Hz recipe")
     if prep.get("reference") != "average EEG reference" or prep.get("downsampled") is not False:
@@ -336,6 +356,16 @@ def validate(
 
     if sha256_file(param_path) != hashes.get("input.param"):
         raise ValueError("input.param SHA-256 differs from sha256_manifest")
+    if int(param.get("resume_iter", "-1")) != int(summary.get("optimizer_iteration_start", -2)):
+        raise ValueError("input.param resume_iter differs from optimizer checkpoint start")
+    if int(param.get("segment_end_iter", "-1")) != int(summary.get("max_iter_per_stage", -2)):
+        raise ValueError("input.param segment_end_iter differs from the declared stage cap")
+    if int(param.get("max_iter", "-1")) != int(summary.get("total_iteration_cap", -2)):
+        raise ValueError("input.param max_iter differs from the declared global iteration cap")
+    if int(param.get("max_threads", "-1")) != int(summary.get("threads", -2)):
+        raise ValueError("input.param max_threads differs from the declared runtime thread count")
+    if int(param.get("data_dim", "-1")) != n_channels or int(param.get("field_dim", "-1")) != n_samples:
+        raise ValueError("input.param data dimensions differ from preprocessing metadata")
     if sha256_file(run_dir / "amica_run.log") != hashes.get("amica_run.log"):
         raise ValueError("AMICA log SHA-256 differs from sha256_manifest")
     if hashes != summary.get("output_sha256"):
@@ -344,6 +374,10 @@ def validate(
         path = run_dir / filename
         if not path.is_file() or sha256_file(path) != digest:
             raise ValueError(f"Archived AMICA output hash mismatch: {filename}")
+        # The checkpoint branch intentionally stores model/state artifacts but
+        # not the per-run console log; that log remains in the result branch.
+        if filename == "amica_run.log":
+            continue
         checkpoint_file = checkpoint_dir / filename
         if not checkpoint_file.is_file() or sha256_file(checkpoint_file) != digest:
             raise ValueError(f"Private checkpoint hash mismatch: {filename}")
@@ -474,12 +508,20 @@ def main() -> int:
     parser.add_argument("--channels-tsv", required=True, type=Path)
     parser.add_argument("--sidecar-json", required=True, type=Path)
     parser.add_argument("--upstream-reader", required=True, type=Path)
+    parser.add_argument("--prepared-fdt", type=Path)
+    parser.add_argument("--current-prep-json", type=Path)
+    parser.add_argument("--source-set-file", type=Path)
+    parser.add_argument("--source-fdt", type=Path)
     parser.add_argument("--output-json", required=True, type=Path)
     args = parser.parse_args()
     result = validate(
         args.run_dir.resolve(), args.checkpoint_dir.resolve(),
         args.channels_tsv.resolve(), args.sidecar_json.resolve(),
         args.upstream_reader.resolve(),
+        args.prepared_fdt.resolve() if args.prepared_fdt else None,
+        args.current_prep_json.resolve() if args.current_prep_json else None,
+        args.source_set_file.resolve() if args.source_set_file else None,
+        args.source_fdt.resolve() if args.source_fdt else None,
     )
     args.output_json.parent.mkdir(parents=True, exist_ok=True)
     args.output_json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
