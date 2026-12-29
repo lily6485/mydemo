@@ -39,8 +39,8 @@ jobs:
 
       - name: Migrate checkpoint refs and filtered result histories
         env:
-          PRIVATE_REPO_TOKEN: \${{ secrets.PRIVATE_REPO_TOKEN }}
-          MIRROR: \${{ runner.temp }}/amica-private-mirror.git
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          MIRROR: ${{ runner.temp }}/amica-private-mirror.git
         shell: bash
         run: |
           set -euo pipefail
@@ -70,13 +70,13 @@ jobs:
           echo "CHECKPOINT_REFS_VERIFIED=$checkpoint_count"
 
           mapfile -t result_refs < <(git -C "$MIRROR" for-each-ref --format='%(refname)' refs/heads/results/)
-          if (("\${#result_refs[@]}" > 0)); then
+          if (("${#result_refs[@]}" > 0)); then
             git -C "$MIRROR" filter-branch --force --index-filter \
               'git rm --cached -r --ignore-unmatch .github/workflows' \
-              --prune-empty -- "\${result_refs[@]}"
+              --prune-empty -- "${result_refs[@]}"
           fi
 
-          for ref in "\${result_refs[@]}"; do
+          for ref in "${result_refs[@]}"; do
             if git -C "$MIRROR" cat-file -e "$ref:.github/workflows/amica-benchmark.yml" 2>/dev/null; then
               echo "Workflow file still present in filtered result ref: $ref" >&2
               exit 1
