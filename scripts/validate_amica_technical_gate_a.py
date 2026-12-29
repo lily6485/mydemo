@@ -253,6 +253,8 @@ def validate_upstream_reader_dimensions(run_dir: Path, summary: dict[str, Any]) 
     comp = comp_all[:comp_count]
     if comp.min() < 1 or comp.max() > n_components * num_models:
         raise ValueError("comp_list contains indices outside pinned reader bounds")
+    if len(set(int(value) for value in comp)) != comp_count:
+        raise ValueError("comp_list does not provide a unique component permutation")
 
     c_all = read_f64("c")
     c_count = n_components * num_models
