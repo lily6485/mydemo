@@ -131,7 +131,7 @@ jobs:
           for folder in sorted(p for p in root.iterdir() if p.is_dir()):
               report=json.loads((folder/"continuous_raw_qc.json").read_text())
               with (folder/"continuous_raw_channel_qc.tsv").open(newline="") as stream:
-                  channels=list(csv.DictReader(stream,delimiter="\\t"))
+                  channels=list(csv.DictReader(stream,delimiter="\t"))
               def values(key):
                   return sorted(float(row[key])*1e6 for row in channels)
               def percentile(vals,p):
@@ -158,7 +158,7 @@ jobs:
           if not rows:
               raise SystemExit("No participant QC reports found")
           with (root/"cohort_raw_qc_summary.tsv").open("w",newline="") as stream:
-              writer=csv.DictWriter(stream,fieldnames=list(rows[0]),delimiter="\\t")
+              writer=csv.DictWriter(stream,fieldnames=list(rows[0]),delimiter="\t")
               writer.writeheader()
               writer.writerows(rows)
           print("RAW_QC_PARTICIPANTS_SUMMARIZED="+str(len(rows)))
