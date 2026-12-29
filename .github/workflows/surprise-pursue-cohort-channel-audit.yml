@@ -1,0 +1,30 @@
+name: PURSUE cohort-wide scalp-channel layout audit (metadata only)
+
+on:
+  push:
+    branches: [compute/surprise-eeg-pursue]
+    paths:
+      - "surprise_eeg/diagnostics/audit_pursue_channel_layouts.py"
+      - ".github/workflows/surprise-pursue-cohort-channel-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  metadata-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install pinned metadata dependency
+        run: |
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install requests==2.34.2
+      - name: Audit channel intersections across all 286 public recordings
+        run: |
+          set -euo pipefail
+          python surprise_eeg/diagnostics/audit_pursue_channel_layouts.py
