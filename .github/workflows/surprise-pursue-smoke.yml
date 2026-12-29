@@ -38,6 +38,7 @@ jobs:
             tests/test_pursue_event_mapping.py \
             tests/test_pursue_preprocessing.py \
             tests/test_pursue_loso_model_cv.py \
+            tests/test_pursue_block_circular_shift.py \
             tests/test_models.py \
             tests/test_categorical_models.py
       - name: Smoke-test two real PURSUE recordings on the pinned 500-Hz source
@@ -97,5 +98,33 @@ jobs:
               "primary_roi":"Cz/Pz 300-600 ms",
               "manual_ica_review":"not performed; exploratory only",
               "raw_data_or_trial_tables_uploaded":False
+          },indent=2))
+          PY
+
+      - name: Smoke-test one real two-subject circular-shift replicate
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m scripts.pursue_block_circular_shift \
+            --results-dir "$RUNNER_TEMP/pursue_smoke" \
+            --output-dir "$RUNNER_TEMP/pursue_shift_smoke" \
+            --reps 1 --seed 20261229 --allow-small-cohort
+          python - "$RUNNER_TEMP/pursue_shift_smoke" <<'PY'
+          import json, pathlib, sys
+          root=pathlib.Path(sys.argv[1])
+          report=json.loads((root/"pursue_circular_shift_report.json").read_text())
+          assert report["status"] == "PASS", report
+          assert report["formal_replicates"] == 1, report
+          assert report["n_raw_subjects"] == 2, report
+          assert report["n_raw_trials"] == 400, report
+          assert report["n_raw_blocks"] == 10, report
+          assert report["iteration_records"] == 16, report
+          assert report["offset_audit_records"] == 1, report
+          print(json.dumps({
+              "status":"PURSUE_CIRCULAR_SHIFT_TWO_SUBJECT_SMOKE_PASS",
+              "subjects":report["n_raw_subjects"],
+              "raw_trials":report["n_raw_trials"],
+              "original_40_trial_blocks":report["n_raw_blocks"],
+              "iteration_records":report["iteration_records"]
           },indent=2))
           PY
