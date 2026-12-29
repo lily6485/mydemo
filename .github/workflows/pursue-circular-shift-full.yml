@@ -82,13 +82,41 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m scripts.pursue_block_circular_shift \
+          log="$RUNNER_TEMP/pursue_circular_shift_internal.log"
+          # Hosted-runner termination currently has no Python traceback. Capture
+          # live memory/CPU diagnostics every 5 seconds in this same step so the
+          # evidence survives an abrupt hosted-runner shutdown in the step log.
+          (
+            while true; do
+              echo "RESOURCE_SAMPLE_UTC $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+              free -m
+              if [ -r /sys/fs/cgroup/memory.current ]; then
+                printf "CGROUP_MEMORY_CURRENT_BYTES "
+                cat /sys/fs/cgroup/memory.current
+                printf "CGROUP_MEMORY_MAX_BYTES "
+                cat /sys/fs/cgroup/memory.max
+              fi
+              if [ -r /proc/pressure/memory ]; then cat /proc/pressure/memory; fi
+              ps -eo pid,ppid,comm,rss,pcpu,pmem --sort=-rss | head -n 8
+              sleep 5
+            done
+          ) &
+          monitor_pid=$!
+          set +e
+          PYTHONUNBUFFERED=1 python -m scripts.pursue_block_circular_shift \
             --results-dir "$RUNNER_TEMP/pursue_full" \
             --output-dir "$RUNNER_TEMP/pursue_circular_shift" \
-            --reps 2000 --seed 20261229 >"$RUNNER_TEMP/pursue_circular_shift_internal.log" 2>&1 || {
-              tail -n 160 "$RUNNER_TEMP/pursue_circular_shift_internal.log"
-              exit 1
-            }
+            --reps 2000 --seed 20261229 >"$log" 2>&1 &
+          compute_pid=$!
+          wait "$compute_pid"
+          status=$?
+          set -e
+          kill "$monitor_pid" 2>/dev/null || true
+          wait "$monitor_pid" 2>/dev/null || true
+          if [ "$status" -ne 0 ]; then
+            tail -n 160 "$log"
+            exit "$status"
+          fi
       - name: Validate every replicate, model and output file
         shell: bash
         run: |
