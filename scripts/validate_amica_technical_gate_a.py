@@ -326,6 +326,15 @@ def validate_upstream_reader_dimensions(run_dir: Path, summary: dict[str, Any]) 
     }
 
 
+def expected_segment_end_iteration(summary: dict[str, Any]) -> int:
+    """Return the cumulative AMICA segment end from its start and stage cap."""
+    start = int(summary.get("optimizer_iteration_start", -1))
+    stage_cap = int(summary.get("max_iter_per_stage", -1))
+    if start < 0 or stage_cap < 1:
+        raise ValueError("Invalid optimizer stage start or per-stage iteration cap")
+    return start + stage_cap
+
+
 def validate(
     run_dir: Path,
     checkpoint_dir: Path,
@@ -451,8 +460,8 @@ def validate(
         raise ValueError("AMICA PCA/rank preprocessing flag differs from the frozen configuration")
     if int(param.get("resume_iter", "-1")) != int(summary.get("optimizer_iteration_start", -2)):
         raise ValueError("input.param resume_iter differs from optimizer checkpoint start")
-    if int(param.get("segment_end_iter", "-1")) != int(summary.get("max_iter_per_stage", -2)):
-        raise ValueError("input.param segment_end_iter differs from the declared stage cap")
+    if int(param.get("segment_end_iter", "-1")) != expected_segment_end_iteration(summary):
+        raise ValueError("input.param segment_end_iter differs from the cumulative stage end")
     if int(param.get("max_iter", "-1")) != int(summary.get("total_iteration_cap", -2)):
         raise ValueError("input.param max_iter differs from the declared global iteration cap")
     if int(param.get("max_threads", "-1")) != int(summary.get("threads", -2)):
