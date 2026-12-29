@@ -2,5 +2,6 @@
   "participant_id": "sub-032",
   "result_branch": "results/amica-sub-032-run-51788166088",
   "checkpoint_branch": "checkpoints/amica-sub-032",
-  "run_id": "51788166088"
+  "run_id": "51788166088",
+  "attempt": 2
 }
