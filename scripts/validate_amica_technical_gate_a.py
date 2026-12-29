@@ -427,6 +427,8 @@ def validate(
 
     if sha256_file(param_path) != hashes.get("input.param"):
         raise ValueError("input.param SHA-256 differs from sha256_manifest")
+    if int(param.get("doPCA", "-1")) != 1:
+        raise ValueError("AMICA PCA/rank preprocessing flag differs from the frozen configuration")
     if int(param.get("resume_iter", "-1")) != int(summary.get("optimizer_iteration_start", -2)):
         raise ValueError("input.param resume_iter differs from optimizer checkpoint start")
     if int(param.get("segment_end_iter", "-1")) != int(summary.get("max_iter_per_stage", -2)):
