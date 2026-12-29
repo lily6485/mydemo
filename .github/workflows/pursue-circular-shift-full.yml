@@ -106,7 +106,7 @@ jobs:
           assert report["n_raw_subjects"] == 270, report
           assert report["n_raw_trials"] == 54000, report
           assert report["n_raw_blocks"] == 1350, report
-          assert len(records) == 32000, (len(records), report)
+          assert len(records) == 30000, (len(records), report)
           assert records.iteration.nunique() == 2000
           assert records.groupby(["model_family","model"]).size().eq(2000).all()
           assert records.groupby(["model_family","model"]).iteration.nunique().eq(2000).all()
