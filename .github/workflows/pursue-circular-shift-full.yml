@@ -1,0 +1,139 @@
+name: PURSUE 40-trial circular-shift null simulation (2000 replicates)
+
+on:
+  push:
+    branches: [compute/surprise-eeg-pursue]
+    paths:
+      - "surprise_eeg/project/runs/pursue-circular-shift-request.json"
+
+permissions:
+  contents: read
+
+jobs:
+  full-circular-shift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    defaults:
+      run:
+        working-directory: surprise_eeg/project
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11.18"
+      - name: Install frozen research and EEG dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install -e ".[dev]"
+          python -m pip install mne==1.13.2 eeglabio==0.1.4 requests==2.34.2
+          python -m pip check
+      - name: Run unit tests before full-cohort compute
+        run: |
+          set -euo pipefail
+          python -m pytest -q \
+            tests/test_event_audit.py \
+            tests/test_pursue_event_mapping.py \
+            tests/test_pursue_preprocessing.py \
+            tests/test_pursue_loso_model_cv.py \
+            tests/test_pursue_block_circular_shift.py \
+            tests/test_models.py \
+            tests/test_categorical_models.py
+      - name: Preprocess the complete pinned PURSUE cohort
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/pursue_full"
+          log="$RUNNER_TEMP/pursue_preprocessing_internal.log"
+          if ! python -m scripts.run_pursue_eeg_preprocessing \
+              --output-dir "$out" --max-subjects 0 --sleep-seconds 0.1 >"$log" 2>&1; then
+            tail -n 120 "$log"
+            exit 1
+          fi
+          python - "$out" <<'PY'
+          import json, pathlib, sys
+          import pandas as pd
+          root=pathlib.Path(sys.argv[1])
+          report=json.loads((root/"pursue_preprocessing_report.json").read_text())
+          trials=pd.read_csv(root/"pursue_trial_level_eeg.tsv.gz",sep="\t")
+          qc=pd.read_csv(root/"pursue_participant_qc.tsv",sep="\t")
+          assert report["index_store_count"] == 286, report
+          assert report["complete_sequence_count"] == 270, report
+          assert report["processed_count"] == 270, report
+          assert report["processing_error_count"] == 0, report
+          assert report["sequence_incomplete_count"] == 16, report
+          assert len(qc) == 270 and qc.subject.nunique() == 270
+          assert len(trials) == 54000
+          assert trials.groupby("subject").size().eq(200).all()
+          sensors=[c for c in trials.columns if c.endswith("_300_600_uV") and c not in {
+              "CzPz_mean_300_600_uV","CzPz_mean_250_500_uV"
+          }]
+          assert len({c.removesuffix("_300_600_uV").casefold() for c in sensors}) == 17
+          assert trials.CzPz_mean_300_600_uV.notna().any()
+          print(json.dumps({
+              "status":"PURSUE_PREPROCESSING_PASS",
+              "complete_subjects":report["complete_sequence_count"],
+              "processed_subjects":report["processed_count"],
+              "formal_trials":len(trials),
+              "primary_roi":"Cz/Pz 300-600 ms"
+          },indent=2))
+          PY
+      - name: Run exactly 2000 complete-cohort circular-shift LOSO replicates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m scripts.pursue_block_circular_shift \
+            --results-dir "$RUNNER_TEMP/pursue_full" \
+            --output-dir "$RUNNER_TEMP/pursue_circular_shift" \
+            --reps 2000 --seed 20261229 >"$RUNNER_TEMP/pursue_circular_shift_internal.log" 2>&1 || {
+              tail -n 160 "$RUNNER_TEMP/pursue_circular_shift_internal.log"
+              exit 1
+            }
+      - name: Validate every replicate, model and output file
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - "$RUNNER_TEMP/pursue_circular_shift" <<'PY'
+          import hashlib, json, pathlib, sys
+          import pandas as pd
+          root=pathlib.Path(sys.argv[1])
+          report=json.loads((root/"pursue_circular_shift_report.json").read_text())
+          records=pd.read_csv(root/"pursue_circular_shift_iteration_records.tsv.gz",sep="\t")
+          summary=pd.read_csv(root/"pursue_circular_shift_null_summary.tsv",sep="\t")
+          offsets=pd.read_csv(root/"pursue_circular_shift_offset_audit.tsv",sep="\t")
+          assert report["status"] == "PASS", report
+          assert report["formal_replicates"] == 2000, report
+          assert report["n_raw_subjects"] == 270, report
+          assert report["n_raw_trials"] == 54000, report
+          assert report["n_raw_blocks"] == 1350, report
+          assert len(records) == 32000, (len(records), report)
+          assert records.iteration.nunique() == 2000
+          assert records.groupby(["model_family","model"]).size().eq(2000).all()
+          assert records.groupby(["model_family","model"]).iteration.nunique().eq(2000).all()
+          assert len(summary) == 64 and summary.valid_null_replicates.eq(2000).all()
+          assert len(offsets) == 2000 and offsets.iteration.nunique() == 2000
+          assert offsets.n_subject_blocks.eq(1350).all()
+          assert offsets.offset_min.ge(1).all() and offsets.offset_max.le(39).all()
+          manifest={}
+          for p in sorted(root.iterdir()):
+              if p.is_file():
+                  manifest[p.name]={"bytes":p.stat().st_size,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()}
+          (root/"artifact_manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          print(json.dumps({
+              "status":"PURSUE_2000_CIRCULAR_SHIFT_PASS",
+              "replicates":report["formal_replicates"],
+              "raw_subjects":report["n_raw_subjects"],
+              "raw_trials":report["n_raw_trials"],
+              "iteration_records":len(records),
+              "null_summary_rows":len(summary),
+              "offset_audit_rows":len(offsets),
+              "artifact_files":manifest
+          },indent=2))
+          PY
+      - name: Upload auditable circular-shift results (no raw EEG or trial-level EEG)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pursue-circular-shift-2000-${{ github.sha }}
+          path: ${{ runner.temp }}/pursue_circular_shift/
+          if-no-files-found: error
+          retention-days: 90
