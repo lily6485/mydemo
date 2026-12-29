@@ -460,30 +460,47 @@ def run_simulation(
     included_n = int(inclusion_before.sum())
     rng = np.random.default_rng(seed)
 
-    observed_rows = []
-    observed_input = raw.copy()
-    observed_input = observed_input[parse_bool_series(observed_input["included_primary"])].copy()
+    # Construct the fixed outcome/nuisance fold contexts once. Candidate predictor
+    # values are always taken from the post-shift, post-inclusion table below.
+    observed_input = raw[
+        parse_bool_series(raw["included_primary"])
+    ].copy()
     observed_input["physical_category_index"] = pd.to_numeric(
         observed_input["physical_category_index"], errors="coerce"
     )
-    for family in FAMILIES:
-        observed_rows.extend(evaluate_family(observed_input, family, min_subjects))
+    observed_input = observed_input[
+        observed_input["physical_category_index"].notna()
+    ].copy()
+    contexts = {
+        family: build_family_context(observed_input, family, min_subjects)
+        for family in FAMILIES
+    }
+    observed_rows = []
+    for family, context in contexts.items():
+        X_observed = raw.loc[context["row_indices"], context["models"]].to_numpy(float)
+        observed_rows.extend(evaluate_family_fast(context, X_observed))
     observed = pd.DataFrame(observed_rows)
 
     simulation_rows = []
     offset_audit = []
     for iteration in range(1, reps + 1):
         shifted, offsets = circular_shift_predictors(raw, rng)
-        # Critical ordering: the complete raw 40-trial blocks are shifted first.
-        # The frozen primary inclusion mask is applied only after the shift.
+        # Critical ordering: rotate complete original blocks first, then apply
+        # the frozen primary inclusion flag and the existing category validity rule.
         shifted_included = shifted[
             parse_bool_series(shifted["included_primary"])
         ].copy()
         shifted_included["physical_category_index"] = pd.to_numeric(
             shifted_included["physical_category_index"], errors="coerce"
         )
-        for family in FAMILIES:
-            rows = evaluate_family(shifted_included, family, min_subjects)
+        shifted_included = shifted_included[
+            shifted_included["physical_category_index"].notna()
+        ].copy()
+        for family, context in contexts.items():
+            X_shifted = shifted_included.loc[
+                context["row_indices"], context["models"]
+            ].to_numpy(float)
+            rows = evaluate_family_fast(context, X_shifted)
             for row in rows:
                 row["iteration"] = iteration
                 simulation_rows.append(row)
@@ -502,8 +519,11 @@ def run_simulation(
             print(f"Completed circular-shift replicate {iteration}/{reps}", flush=True)
 
     sims = pd.DataFrame(simulation_rows)
-    if len(sims) != reps * sum(len(v["models"]) for v in FAMILIES.values()):
-        raise AssertionError("Simulation record count does not match reps x frozen models")
+    expected_records = reps * sum(len(v["models"]) for v in FAMILIES.values())
+    if len(sims) != expected_records:
+        raise AssertionError(
+            f"Simulation record count mismatch: {len(sims)} != {expected_records}"
+        )
     if sims["iteration"].nunique() != reps:
         raise AssertionError("Missing or duplicated simulation iterations")
     if sims.duplicated(["iteration", "model_family", "model"]).any():
@@ -566,7 +586,7 @@ def run_simulation(
             "frozen included_primary flags and EEG outcomes",
         ],
         "filter_order": "candidate predictor rotation on complete raw 40-trial blocks first; included_primary filtering and physical_category_index non-missing restriction second",
-        "loso": "same frozen candidate formulas, CzPz_mean_300_600_uV outcome, nuisance coding, training-fold RT median imputation, residualization, within-condition scaling, and fit_fold implementation as the existing PURSUE LOSO",
+        "loso": "frozen nuisance and model fit expressed through algebraically equivalent training-fold sufficient statistics; verified against fit_fold; all nuisance and candidate coefficients use outer-training participants only",
         "n_raw_subjects": int(raw["subject"].nunique()),
         "n_raw_trials": int(len(raw)),
         "n_raw_blocks": int(raw.groupby(["subject", "candidate_block_index_from_digit1_runs"]).ngroups),
@@ -575,7 +595,7 @@ def run_simulation(
         "candidate_predictors": PREDICTORS,
         "families": {k: {"models": v["models"], "baseline": v["baseline"]} for k, v in FAMILIES.items()},
         "iteration_records": len(sims),
-        "expected_iteration_records": reps * sum(len(v["models"]) for v in FAMILIES.values()),
+        "expected_iteration_records": expected_records,
         "offset_audit_records": len(offset_audit),
         "files": [
             "pursue_circular_shift_iteration_records.tsv.gz",
