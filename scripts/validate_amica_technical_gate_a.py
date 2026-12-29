@@ -345,6 +345,8 @@ def validate(
         raise ValueError("AMICA summary dataset commit is not the pinned OpenNeuro snapshot")
     if prep.get("dataset_git_commit") != DATASET_COMMIT or prep.get("dataset_version") != DATASET_VERSION:
         raise ValueError("Preprocessing metadata does not identify OpenNeuro v1.0.6 pinned commit")
+    if prep.get("mne_version") != "1.13.2":
+        raise ValueError("MNE version differs from the frozen AMICA preprocessing environment")
     if summary.get("upstream_amica_commit") != AMICA_COMMIT:
         raise ValueError("AMICA upstream source commit mismatch")
     if summary.get("optimizer_checkpoint_mode") != "exact_state_v1":
@@ -395,8 +397,11 @@ def validate(
         raise ValueError("AMICA input SHA-256 differs between run summary and preprocessing metadata")
     if not re.fullmatch(r"[0-9a-f]{64}", str(prep.get("source_set_sha256", ""))):
         raise ValueError("Source .set SHA-256 is missing or malformed")
-    if source_set_file is not None and sha256_file(source_set_file) != prep.get("source_set_sha256"):
-        raise ValueError("Pinned source .set SHA-256 differs from preprocessing manifest")
+    if source_set_file is not None:
+        if source_set_file.name != prep.get("source_set_file"):
+            raise ValueError("Source .set filename differs from preprocessing manifest")
+        if sha256_file(source_set_file) != prep.get("source_set_sha256"):
+            raise ValueError("Pinned source .set SHA-256 differs from preprocessing manifest")
     if prep.get("source_data_storage_mode") == "external_fdt":
         if source_fdt is None or sha256_file(source_fdt) != prep.get("source_fdt_sha256"):
             raise ValueError("External source .fdt SHA-256 differs from preprocessing manifest")
@@ -409,9 +414,11 @@ def validate(
             raise ValueError("Recreated prepared FDT byte count differs from original")
         if sha256_file(prepared_fdt) != prep.get("amica_input_sha256"):
             raise ValueError("Recreated prepared FDT SHA-256 differs from original AMICA input")
+    if prep.get("filter", {}).get("implementation") != "MNE Raw.filter":
+        raise ValueError("AMICA preprocessing filter implementation differs from the frozen recipe")
     if prep.get("filter", {}).get("l_freq_hz") != 1.0 or prep.get("filter", {}).get("h_freq_hz") != 45.0:
         raise ValueError("AMICA preprocessing filter differs from the frozen 1–45 Hz recipe")
-    if prep.get("reference") != "average EEG reference" or prep.get("downsampled") is not False:
+    if prep.get("reference") != "average EEG reference" or int(prep.get("reference_channel_count", -1)) != EXPECTED_CHANNELS or prep.get("downsampled") is not False:
         raise ValueError("AMICA preprocessing reference/downsampling metadata is inconsistent")
     if summary.get("amica_input_units") != "microV" or summary.get("n_channels") != n_channels:
         raise ValueError("AMICA summary input units or channel count disagree with preprocessing")
@@ -462,6 +469,8 @@ def validate(
         raise ValueError("Runtime manifest indicates analysis-setting changes")
     if runtime.get("binary_sha256") != summary.get("optimizer_binary_sha256"):
         raise ValueError("AMICA binary SHA-256 differs between runtime manifest and summary")
+    if runtime.get("random_seed") != summary.get("random_seed"):
+        raise ValueError("AMICA random seed differs between runtime manifest and summary")
     if runtime.get("patched_source_sha256") != summary.get("patched_source_sha256"):
         raise ValueError("Patched AMICA source hashes differ between runtime manifest and summary")
     if not re.fullmatch(r"[0-9a-f]{64}", str(runtime.get("binary_sha256", ""))):
