@@ -101,6 +101,7 @@ jobs:
           records=pd.read_csv(root/"pursue_circular_shift_iteration_records.tsv.gz",sep="\t")
           summary=pd.read_csv(root/"pursue_circular_shift_null_summary.tsv",sep="\t")
           offsets=pd.read_csv(root/"pursue_circular_shift_offset_audit.tsv",sep="\t")
+          block_offsets=pd.read_csv(root/"pursue_circular_shift_block_offsets.tsv.gz",sep="\t")
           assert report["status"] == "PASS", report
           assert report["formal_replicates"] == 2000, report
           assert report["n_raw_subjects"] == 270, report
@@ -114,6 +115,7 @@ jobs:
           assert len(offsets) == 2000 and offsets.iteration.nunique() == 2000
           assert offsets.n_subject_blocks.eq(1350).all()
           assert offsets.offset_min.ge(1).all() and offsets.offset_max.le(39).all()
+          assert report["block_offset_records"] == 2700000, report
           assert len(block_offsets) == 2700000
           assert block_offsets.groupby("iteration").size().eq(1350).all()
           assert not block_offsets.duplicated(["iteration","subject","block"]).any()
