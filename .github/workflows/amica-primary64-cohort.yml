@@ -315,12 +315,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          converged="$(python - "$RUN_DIR/stage/amica_stage_summary.json" <<'PY'
+          read -r converged gate_a <<< "$(python - "$RUN_DIR/stage/amica_stage_summary.json" <<'PY'
           import json, pathlib, sys
-          print("true" if json.loads(pathlib.Path(sys.argv[1]).read_text()).get("convergence_criteria_met") is True else "false")
+          s=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          converged=s.get("convergence_criteria_met") is True
+          gate_a=s.get("technical_gate_a_complete") is True and s.get("fit_usable_for_component_review") is True
+          print("true" if converged else "false", "true" if gate_a else "false")
           PY
           )"
-          if [[ "$converged" == "true" ]]; then
+          if [[ "$converged" == "true" && "$gate_a" == "true" ]]; then
             mkdir -p "$RUN_DIR/component-review"
             if python scripts/build_amica_component_review_bundle.py \
               --participant-id "$PARTICIPANT_ID" \
@@ -337,6 +340,9 @@ jobs:
               echo "COMPONENT_REVIEW_PACKET_WARNING=review bundle generation failed; AMICA result will still be archived"
               rm -rf "$RUN_DIR/component-review"
             fi
+          elif [[ "$converged" == "true" ]]; then
+            echo "COMPONENT_REVIEW_PACKET_GENERATED=false"
+            echo "COMPONENT_REVIEW_PACKET_REASON=technical Gate A is pending; packet generation deferred"
           else
             echo "COMPONENT_REVIEW_PACKET_GENERATED=false"
             echo "COMPONENT_REVIEW_PACKET_REASON=AMICA did not meet an explicit convergence criterion"
