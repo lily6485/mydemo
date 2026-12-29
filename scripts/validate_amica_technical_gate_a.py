@@ -116,6 +116,13 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def normalize_unit(value: Any) -> str:
+    text = str(value).strip().lower().replace("μ", "µ")
+    if text in {"microv", "µv", "uv", "microvolt", "microvolts"}:
+        return "microV"
+    return text
+
+
 def read_param_file(path: Path) -> dict[str, str]:
     values: dict[str, str] = {}
     for raw in path.read_text(encoding="ascii").splitlines():
@@ -348,8 +355,8 @@ def validate(
     names = [str(row["name"]) for row in channel_rows]
     if len(channel_rows) != EXPECTED_CHANNELS or len(set(names)) != EXPECTED_CHANNELS:
         raise ValueError("BIDS channels.tsv must contain 63 unique EEG channels")
-    if any(str(row.get("type")) != "EEG" or str(row.get("units")) != "microV" for row in channel_rows):
-        raise ValueError("BIDS channels.tsv must declare all channels as EEG in microV")
+    if any(str(row.get("type")).strip() != "EEG" or normalize_unit(row.get("units")) != "microV" for row in channel_rows):
+        raise ValueError("BIDS channels.tsv must declare all channels as EEG in microvolt units")
     if names != prep.get("channel_names"):
         raise ValueError("BIDS channel order differs from the AMICA preprocessing manifest")
     sidecar = json.loads(sidecar_json.read_text())
