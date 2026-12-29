@@ -5,7 +5,7 @@ on:
     branches:
       - compute/cogsci16-blueprint-qc
     paths:
-      - runs/cogsci16-private-migration-request.json
+      - runs/cogsci16-private-migration-request-retry.json
 
 permissions:
   contents: read
@@ -24,8 +24,8 @@ jobs:
       - name: Validate explicit migration request
         run: |
           set -euo pipefail
-          test -s runs/cogsci16-private-migration-request.json
-          python - runs/cogsci16-private-migration-request.json <<'PY'
+          test -s runs/cogsci16-private-migration-request-retry.json
+          python - runs/cogsci16-private-migration-request-retry.json <<'PY'
           import json, pathlib, sys
           d=json.loads(pathlib.Path(sys.argv[1]).read_text())
           if d.get("source") != "lily6485/cogsci2027-network-stability-13":
