@@ -2,9 +2,11 @@ from pathlib import Path
 import sys
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import validate_amica_technical_gate_a as gate
+import run_amica_optimizer_checkpoint_stage as checkpoint_runner
 
 
 def test_parameter_echoes_compare_declared_values_to_runtime_echoes():
@@ -76,3 +78,50 @@ def test_bids_source_path_preserves_git_annex_symlink_basename(tmp_path):
 def test_microvolt_unit_normalization():
     for value in ("microV", "µV", "μV", "uV", "microvolts"):
         assert gate.normalize_unit(value) == "microV"
+
+
+def test_legacy_convergence_exit_reconciles_only_one_iteration_counter():
+    state_path = Path("checkpoint_state.txt")
+    state_path.write_text(
+        "completed_iter         9\\n"
+        "numeigs           2\\n"
+        "sldet -1.0\\n",
+        encoding="ascii",
+    )
+    saved_state = {"completed_iter": "9", "numeigs": "2"}
+    last_iteration = {
+        "iteration": 10,
+        "learning_rate": 0.001,
+        "log_likelihood": -2.5,
+        "nd_update_norm": 0.01,
+    }
+    reconciled, before = checkpoint_runner.reconcile_legacy_terminal_iteration(
+        state_path, saved_state, 10, "legacy", True,
+        "likelihood_increment_threshold", last_iteration, -2.5,
+    )
+    assert reconciled is True
+    assert before == 9
+    assert saved_state["completed_iter"] == "10"
+    assert "completed_iter         10" in state_path.read_text(encoding="ascii")
+
+
+def test_checkpoint_iteration_reconciliation_rejects_nonlegacy_or_nonconverged():
+    state_path = Path("checkpoint_state.txt")
+    state_path.write_text("completed_iter 9\\n", encoding="ascii")
+    saved_state = {"completed_iter": "9"}
+    last_iteration = {
+        "iteration": 10,
+        "learning_rate": 0.001,
+        "log_likelihood": -2.5,
+        "nd_update_norm": 0.01,
+    }
+    with pytest.raises(ValueError):
+        checkpoint_runner.reconcile_legacy_terminal_iteration(
+            state_path, saved_state, 10, "current", True,
+            "likelihood_increment_threshold", last_iteration, -2.5,
+        )
+    with pytest.raises(ValueError):
+        checkpoint_runner.reconcile_legacy_terminal_iteration(
+            state_path, saved_state, 10, "legacy", False,
+            "iteration_cap", last_iteration, -2.5,
+        )
