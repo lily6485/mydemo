@@ -1,0 +1,30 @@
+{
+  "purpose": "PURSUE independent-cohort full EEG evaluation",
+  "dataset_id": "on007056",
+  "dataset_source_commit": "e23b1711983de2561c7dc40cc2736ed346a8d651",
+  "private_source_repository": "lily6485/cogsci2027-surprise-20",
+  "private_source_branch": "compute/pursue-common-17",
+  "private_source_code_commit": "b6b3d1d13ff53880a7befcde012f4f61ade48d05",
+  "public_compute_branch": "compute/surprise-eeg-pursue",
+  "expected_indexed_recordings": 286,
+  "expected_complete_sequences": 270,
+  "expected_incomplete_sequences": 16,
+  "formal_trials_per_complete_sequence": 200,
+  "common_sensor_count": 17,
+  "primary_roi_channels": ["Cz", "Pz"],
+  "primary_roi_window_ms": [300, 600],
+  "loso": true,
+  "bootstrap_repetitions": 2000,
+  "bootstrap_seed": 20261229,
+  "pursue_parameter_tuning": false,
+  "public_output": "aggregate model-level bootstrap summaries only",
+  "not_published": [
+    "raw EEG",
+    "trial-level tables",
+    "participant-level QC",
+    "per-subject LOSO scores",
+    "per-trial model predictions",
+    "source manifests"
+  ],
+  "interpretation_guardrail": "pre-ICA exploratory independent evaluation only; no model winner or confirmed neural mechanism"
+}
