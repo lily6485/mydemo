@@ -1,0 +1,183 @@
+name: CogSci-16 full-rate raw EEG QC on public runner
+
+on:
+  push:
+    branches:
+      - compute/cogsci16-blueprint-qc
+    paths:
+      - runs/cogsci16-qc-request.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cogsci16-raw-qc
+  cancel-in-progress: false
+
+jobs:
+  raw-qc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: public-runner
+
+      - name: Check out private CogSci-16 analysis source
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/CogSci-16
+          ref: main
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: cogsci16
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Install pinned dataset and analysis runtime
+        working-directory: cogsci16
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y git-annex=10.20251029-1ubuntu1 gpg-agent
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install datalad==1.8.0 numpy==2.4.6 scipy==1.17.1 mne==1.13.2 pandas==2.3.3 PyYAML==6.0.3 eeglabio==0.0.3 pymatreader==1.3.2 pytest==8.4.2
+          python -m pip install -e .
+          python -m pip check
+          python -m compileall -q src tests
+          python -m pytest -q
+
+      - name: Validate requested participants against the frozen primary roster
+        id: request
+        working-directory: public-runner
+        run: |
+          set -euo pipefail
+          test -s runs/cogsci16-qc-request.json
+          python - runs/cogsci16-qc-request.json configs/primary_amica_cohort.json "$GITHUB_OUTPUT" <<'PY'
+          import json, pathlib, re, sys
+          request=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          roster=json.loads(pathlib.Path(sys.argv[2]).read_text())
+          ids=request.get("participants")
+          if not isinstance(ids,list) or not ids:
+              raise SystemExit("Request must contain a non-empty participants list")
+          if len(ids) != len(set(ids)) or any(not re.fullmatch(r"sub-[0-9]{3}", x) for x in ids):
+              raise SystemExit("Participant IDs must be unique BIDS sub-### identifiers")
+          primary=set(roster["primary_participants"])
+          invalid=set(ids)-primary
+          if invalid:
+              raise SystemExit(f"QC request contains non-primary participants: {sorted(invalid)}")
+          with pathlib.Path(sys.argv[3]).open("a") as out:
+              out.write("participants="+",".join(ids)+"\n")
+          print("PRIMARY_ROSTER_CHECK=PASS")
+          print("REQUESTED_PARTICIPANT_COUNT="+str(len(ids)))
+          PY
+
+      - name: Fetch pinned OpenNeuro snapshot and run chunked full-rate QC
+        working-directory: cogsci16
+        env:
+          DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
+          QC_ROOT: ${{ runner.temp }}/cogsci16-raw-qc
+          DATASET_ROOT: ${{ runner.temp }}/ds003838
+          PARTICIPANTS: ${{ steps.request.outputs.participants }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$QC_ROOT"
+          git config --global user.name "CogSci-16 public-runner QC"
+          git config --global user.email "research-bot@example.invalid"
+          datalad clone https://github.com/OpenNeuroDatasets/ds003838.git "$DATASET_ROOT"
+          git -C "$DATASET_ROOT" checkout "$DATASET_COMMIT"
+          test "$(git -C "$DATASET_ROOT" rev-parse HEAD)" = "$DATASET_COMMIT"
+          test "$(git -C "$DATASET_ROOT" describe --tags --exact-match)" = "1.0.6"
+          IFS=',' read -r -a ids <<< "$PARTICIPANTS"
+          for participant in "${ids[@]}"; do
+            eeg="$participant/eeg"
+            set_file="$eeg/${participant}_task-memory_eeg.set"
+            channels="$eeg/${participant}_task-memory_channels.tsv"
+            metadata="$eeg/${participant}_task-memory_eeg.json"
+            datalad -C "$DATASET_ROOT" get "$set_file" "$channels" "$metadata"
+            test -s "$DATASET_ROOT/$set_file"
+            out="$QC_ROOT/$participant"
+            cogsci16 audit-raw-eeg \
+              --raw-set "$DATASET_ROOT/$set_file" \
+              --channels "$DATASET_ROOT/$channels" \
+              --metadata "$DATASET_ROOT/$metadata" \
+              --output-dir "$out" \
+              --chunk-seconds 10 > "$out-command.log" 2>&1
+            python - "$out/continuous_raw_qc.json" "$participant" "$DATASET_COMMIT" <<'PY'
+          import json, pathlib, sys
+          p=pathlib.Path(sys.argv[1]); d=json.loads(p.read_text())
+          d["participant_id"]=sys.argv[2]
+          d["dataset_git_commit"]=sys.argv[3]
+          d["source_raw_set"]=f"{sys.argv[2]}/eeg/{sys.argv[2]}_task-memory_eeg.set"
+          d["raw_eeg_transferred"]=False
+          p.write_text(json.dumps(d,indent=2,ensure_ascii=False)+"\n")
+          assert d["sampling_frequency_hz"] == 1000.0
+          assert d["channel_count"] == 63
+          assert d["sample_count_per_channel"] > 0
+          PY
+            echo "RAW_QC_COMPLETED=$participant"
+          done
+
+      - name: Archive QC reports to a private CogSci-16 results branch
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          QC_ROOT: ${{ runner.temp }}/cogsci16-raw-qc
+        run: |
+          set -euo pipefail
+          test -n "$PRIVATE_REPO_TOKEN"
+          git clone --quiet --single-branch --branch main \
+            "https://x-access-token:$PRIVATE_REPO_TOKEN@github.com/lily6485/CogSci-16.git" \
+            "$RUNNER_TEMP/private-cogsci16"
+          result_branch="results/public-runner-raw-qc-$GITHUB_RUN_ID"
+          git -C "$RUNNER_TEMP/private-cogsci16" switch -c "$result_branch"
+          dest="reports/raw_qc/public-runner-run-$GITHUB_RUN_ID"
+          mkdir -p "$RUNNER_TEMP/private-cogsci16/$dest"
+          cp -R "$QC_ROOT/." "$RUNNER_TEMP/private-cogsci16/$dest/"
+          python - "$RUNNER_TEMP/private-cogsci16/$dest/provenance.json" <<'PY'
+          import json, os, pathlib, sys
+          d={
+            "execution_repository":"lily6485/mydemo",
+            "execution_branch":os.environ["GITHUB_REF_NAME"],
+            "workflow_run_id":int(os.environ["GITHUB_RUN_ID"]),
+            "workflow_commit":os.environ["GITHUB_SHA"],
+            "private_analysis_repository":"lily6485/CogSci-16",
+            "dataset":"OpenNeuro ds003838",
+            "dataset_git_commit":"2b2929557878cbd1278c7ef5281f6f875b74152a",
+            "analysis_code_commit":"main-at-workflow-checkout",
+            "analysis_stage":"descriptive_continuous_raw_eeg_qc",
+            "raw_eeg_transferred":False,
+            "prepared_fdt_transferred":False,
+            "automatic_bad_channel_rejection":False
+          }
+          pathlib.Path(sys.argv[1]).write_text(json.dumps(d,indent=2)+"\n")
+          PY
+          git -C "$RUNNER_TEMP/private-cogsci16" config user.name "CogSci-16 public-runner QC"
+          git -C "$RUNNER_TEMP/private-cogsci16" config user.email "research-bot@example.invalid"
+          git -C "$RUNNER_TEMP/private-cogsci16" add "$dest"
+          git -C "$RUNNER_TEMP/private-cogsci16" commit -m "Archive full-rate raw EEG QC from public runner"
+          commit="$(git -C "$RUNNER_TEMP/private-cogsci16" rev-parse HEAD)"
+          git -C "$RUNNER_TEMP/private-cogsci16" push origin "HEAD:refs/heads/$result_branch"
+          remote="$(git -C "$RUNNER_TEMP/private-cogsci16" ls-remote --heads origin "refs/heads/$result_branch" | awk '{print $1}')"
+          test "$remote" = "$commit"
+          echo "PRIVATE_QC_BRANCH=$result_branch"
+          echo "PRIVATE_QC_COMMIT=$commit"
+          echo "PRIVATE_QC_ARCHIVE_VERIFIED=true"
+
+      - name: Remove temporary dataset and all participant-level working data
+        if: always()
+        shell: bash
+        env:
+          DATASET_ROOT: ${{ runner.temp }}/ds003838
+          QC_ROOT: ${{ runner.temp }}/cogsci16-raw-qc
+        run: |
+          set +e
+          if [[ -d "$DATASET_ROOT" ]]; then
+            datalad -C "$DATASET_ROOT" drop --what all --reckless availability >/dev/null 2>&1
+          fi
+          rm -rf "$DATASET_ROOT" "$QC_ROOT" "$RUNNER_TEMP/private-cogsci16"
+          test ! -e "$DATASET_ROOT"
+          test ! -e "$QC_ROOT"
+          echo "TEMPORARY_PARTICIPANT_DATA_REMOVED=true"
