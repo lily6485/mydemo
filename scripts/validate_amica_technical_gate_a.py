@@ -466,7 +466,10 @@ def validate(
             raise ValueError("Recreated prepared FDT byte count differs from original")
         if sha256_file(prepared_fdt) != prep.get("amica_input_sha256"):
             raise ValueError("Recreated prepared FDT SHA-256 differs from original AMICA input")
-    if prep.get("filter", {}).get("implementation") != "MNE Raw.filter":
+    if prep.get("filter", {}).get("implementation") not in {
+        "MNE Raw.filter",
+        "MNE Raw.filter (same call as project eeg.load_raw_eeg)",
+    }:
         raise ValueError("AMICA preprocessing filter implementation differs from the frozen recipe")
     if prep.get("filter", {}).get("l_freq_hz") != 1.0 or prep.get("filter", {}).get("h_freq_hz") != 45.0:
         raise ValueError("AMICA preprocessing filter differs from the frozen 1–45 Hz recipe")
