@@ -32,7 +32,7 @@ jobs:
               raise SystemExit("Unexpected private source repository")
           if d.get("destination") != "lily6485/CogSci-16":
               raise SystemExit("Unexpected private destination repository")
-          if d.get("include_branches") != ["checkpoints/*", "results/*", "archive/*"]:
+          if d.get("include_branches") != ["checkpoints/*", "results/*"]:
               raise SystemExit("Migration scope must be the explicit checkpoint/results/archive allowlist")
           print("PRIVATE_BRANCH_MIGRATION_SCOPE=VALIDATED")
           PY
@@ -65,9 +65,9 @@ jobs:
               continue
             fi
             git -C "$MIRROR" push --quiet cogsci16 "$ref:$ref"
-          done < <(git -C "$MIRROR" for-each-ref --format='%(refname)' refs/heads/checkpoints/ refs/heads/results/ refs/heads/archive/)
+          done < <(git -C "$MIRROR" for-each-ref --format='%(refname)' refs/heads/checkpoints/ refs/heads/results/)
 
-          for prefix in checkpoints results archive; do
+          for prefix in checkpoints results; do
             if [[ "$prefix" == "checkpoints" ]]; then
               git -C "$MIRROR" ls-remote --heads origin "refs/heads/$prefix/*" | grep -vF 'refs/heads/checkpoints/sub033-amica-latest' | sort > "$RUNNER_TEMP/source-$prefix.txt"
               git -C "$MIRROR" ls-remote --heads cogsci16 "refs/heads/$prefix/*" | grep -vF 'refs/heads/checkpoints/sub033-amica-latest' | sort > "$RUNNER_TEMP/destination-$prefix.txt"
