@@ -31,14 +31,14 @@ jobs:
       - name: Checkout private results
         uses: actions/checkout@v4
         with:
-          repository: lily6485/cogsci2027-network-stability-13
+          repository: lily6485/CogSci-16
           ref: main
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           path: private-results
       - name: Checkout private checkpoint
         uses: actions/checkout@v4
         with:
-          repository: lily6485/cogsci2027-network-stability-13
+          repository: lily6485/CogSci-16
           ref: checkpoints/sub033-amica-latest
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           path: previous-checkpoint
