@@ -435,6 +435,8 @@ def validate(
     if not good.size or np.any(~np.isfinite(ll[: good[-1] + 1])) or np.any(ll[: good[-1] + 1] == 0.0):
         raise ValueError("LL file has no valid contiguous finite nonzero prefix")
     final_ll = float(ll[good[-1]])
+    if int(good[-1]) + 1 != end_iter:
+        raise ValueError("Last nonzero LL index differs from optimizer_iteration_end")
     if not math.isclose(final_ll, float(last_iter["log_likelihood"]), rel_tol=1e-8, abs_tol=1e-10):
         raise ValueError("Final LL binary value differs from the last AMICA log iteration")
     nd = float(last_iter["nd_update_norm"])
@@ -443,6 +445,9 @@ def validate(
 
     matrix_info = validate_upstream_reader_dimensions(run_dir, summary)
 
+    for filename in ("amica_stage_summary.json", "sha256_manifest.json", "runtime_manifest.json"):
+        if sha256_file(run_dir / filename) != sha256_file(checkpoint_dir / filename):
+            raise ValueError(f"Private checkpoint metadata mismatch: {filename}")
     checkpoint_summary = json.loads((checkpoint_dir / "amica_stage_summary.json").read_text())
     for key in ("participant_id", "dataset_git_commit", "upstream_amica_commit",
                 "amica_input_sha256", "checkpoint_state_sha256", "checkpoint_rng_state_sha256",
