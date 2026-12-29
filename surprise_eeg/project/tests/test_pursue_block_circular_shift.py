@@ -2,15 +2,22 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from scripts.erp_core_model_cv import fit_fold, metric
+from scripts.pursue_loso_model_cv import make_pursue_nuisance, parse_bool_series
 from scripts.pursue_block_circular_shift import (
     PREDICTORS,
     circular_shift_predictors,
     validate_complete_blocks,
+    build_family_context,
+    evaluate_family_fast,
+    FAMILIES,
+    METRICS,
 )
 
 
 def make_raw(n_subjects=2):
     rows = []
+    rng = np.random.default_rng(20261229)
     for s in range(n_subjects):
         subject = f"sub-{s+1:04d}"
         for block in range(1, 6):
@@ -19,15 +26,17 @@ def make_raw(n_subjects=2):
                     "subject": subject,
                     "candidate_block_index_from_digit1_runs": block,
                     "candidate_task_trial_index": trial,
+                    "block": block,
+                    "trial": trial,
                     "included_primary": trial % 7 != 0,
-                    "CzPz_mean_300_600_uV": float(s + block + trial / 10),
+                    "CzPz_mean_300_600_uV": float(rng.normal()),
                     "target_status": "rare_target" if trial % 5 == 0 else "frequent_nontarget",
                     "physical_category_index": (trial + block) % 5 + 1,
                     "rt_s": 0.3 + trial / 1000,
                     "same_category_as_previous": int(trial > 1 and trial % 5 == 1),
                 }
                 for j, name in enumerate(PREDICTORS):
-                    row[name] = float((trial * (j + 1) + block + s) % 41)
+                    row[name] = float(rng.normal())
                 rows.append(row)
     return pd.DataFrame(rows)
 
@@ -83,3 +92,72 @@ def test_shift_is_reproducible_from_fixed_seed():
     b, offsets_b = circular_shift_predictors(raw, np.random.default_rng(20261229))
     pd.testing.assert_frame_equal(a, b)
     assert offsets_a == offsets_b
+
+
+def slow_reference(data, family):
+    spec = FAMILIES[family]
+    models = spec["models"]
+    d = data.copy()
+    d["target"] = d["target_status"].astype(str).eq("rare_target")
+    d["y"] = pd.to_numeric(d["CzPz_mean_300_600_uV"], errors="coerce")
+    d = d.replace([np.inf, -np.inf], np.nan)
+    d = d.dropna(subset=["y", "physical_category_index"] + models).reset_index(drop=True)
+    rows = []
+    for held in sorted(d.subject.astype(str).unique()):
+        test_mask = d.subject.astype(str).eq(held).to_numpy()
+        train_mask = ~test_mask
+        train_d, test_d = d.loc[train_mask], d.loc[test_mask]
+        ntr, nte, _, _ = make_pursue_nuisance(
+            train_d, test_d,
+            include_same_category=spec["include_same_category_nuisance"],
+        )
+        train = {"N": ntr, "y": train_d.y.to_numpy(float),
+                 "target": train_d.target.to_numpy(bool)}
+        test = {"N": nte, "y": test_d.y.to_numpy(float),
+                "target": test_d.target.to_numpy(bool)}
+        for model in models:
+            train[model] = train_d[model].to_numpy(float)
+            test[model] = test_d[model].to_numpy(float)
+        results, _ = fit_fold(train, test, models)
+        baseline = results[spec["baseline"]][0]
+        null = results["nuisance_only"][0]
+        y = test["y"]
+        target = test["target"]
+        non = ~target
+        for model in models:
+            result = results[model]
+            if result is None:
+                continue
+            pred, observed = result
+            rows.append({
+                "model": model,
+                "delta_vs_baseline_all": metric(observed, baseline) - metric(observed, pred),
+                "delta_vs_baseline_target": metric(observed, baseline, target) - metric(observed, pred, target),
+                "delta_vs_baseline_nontarget": metric(observed, baseline, non) - metric(observed, pred, non),
+                "improvement_vs_null_all": metric(observed, null) - metric(observed, pred),
+            })
+    out = {}
+    frame = pd.DataFrame(rows)
+    for model in models:
+        g = frame[frame.model.eq(model)]
+        out[model] = {name: float(g[name].mean()) for name in METRICS}
+    return out
+
+
+@pytest.mark.parametrize("family", ["target_status", "physical_category"])
+def test_fast_sufficient_statistics_match_frozen_fit_fold(family):
+    raw = make_raw(n_subjects=3)
+    included = raw[parse_bool_series(raw.included_primary)].copy()
+    included["physical_category_index"] = pd.to_numeric(
+        included.physical_category_index, errors="coerce"
+    )
+    included = included[included.physical_category_index.notna()].copy()
+    context = build_family_context(included, family, min_subjects=2)
+    X = raw.loc[context["row_indices"], context["models"]].to_numpy(float)
+    fast_rows = evaluate_family_fast(context, X)
+    slow = slow_reference(included, family)
+    for row in fast_rows:
+        for name in METRICS:
+            assert np.isclose(row[name], slow[row["model"]][name], rtol=1e-8, atol=1e-8), (
+                family, row["model"], name, row[name], slow[row["model"]][name]
+            )
