@@ -7,6 +7,8 @@ from scripts.pursue_loso_model_cv import make_pursue_nuisance, parse_bool_series
 from scripts.pursue_block_circular_shift import (
     PREDICTORS,
     circular_shift_predictors,
+    build_block_shift_plan,
+    shift_predictor_matrix,
     validate_complete_blocks,
     build_family_context,
     evaluate_family_fast,
@@ -73,6 +75,21 @@ def test_circular_shift_rotates_predictors_jointly_inside_each_block_only():
         )
         expected = np.roll(original[PREDICTORS].to_numpy(float), offset, axis=0)
         assert np.array_equal(result[PREDICTORS].to_numpy(float), expected)
+
+
+def test_cached_matrix_shift_matches_dataframe_shift_and_rng_draw_order():
+    raw = make_raw()
+    plan = build_block_shift_plan(raw)
+    matrix, matrix_offsets = shift_predictor_matrix(
+        raw, np.random.default_rng(20261229), plan
+    )
+    shifted, dataframe_offsets = circular_shift_predictors(
+        raw, np.random.default_rng(20261229)
+    )
+    assert matrix_offsets == dataframe_offsets
+    np.testing.assert_array_equal(
+        matrix, shifted[PREDICTORS].to_numpy(dtype=float)
+    )
 
 
 def test_rotation_does_not_change_excluded_trials_or_inclusion_mask():
