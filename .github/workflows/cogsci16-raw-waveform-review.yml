@@ -1,0 +1,10 @@
+name: CogSci-16 targeted raw waveform review
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  waveform-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
