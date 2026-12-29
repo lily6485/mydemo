@@ -1,0 +1,94 @@
+name: Migrate private AMICA checkpoints and result branches into CogSci-16
+
+on:
+  push:
+    branches:
+      - compute/cogsci16-blueprint-qc
+    paths:
+      - runs/cogsci16-private-migration-request.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cogsci16-private-amica-migration
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate explicit migration request
+        run: |
+          set -euo pipefail
+          test -s runs/cogsci16-private-migration-request.json
+          python - runs/cogsci16-private-migration-request.json <<'PY'
+          import json, pathlib, sys
+          d=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          if d.get("source") != "lily6485/cogsci2027-network-stability-13":
+              raise SystemExit("Unexpected private source repository")
+          if d.get("destination") != "lily6485/CogSci-16":
+              raise SystemExit("Unexpected private destination repository")
+          if d.get("include_branches") != ["checkpoints/*", "results/*", "archive/*"]:
+              raise SystemExit("Migration scope must be the explicit checkpoint/results/archive allowlist")
+          print("PRIVATE_BRANCH_MIGRATION_SCOPE=VALIDATED")
+          PY
+
+      - name: Copy allowlisted private refs without exposing their contents
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          MIRROR: ${{ runner.temp }}/amica-private-mirror.git
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PRIVATE_REPO_TOKEN"
+          cat > "$RUNNER_TEMP/git-askpass.sh" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' "x-access-token" ;;
+            *Password*) printf '%s\n' "$PRIVATE_REPO_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          SH
+          chmod 700 "$RUNNER_TEMP/git-askpass.sh"
+          export GIT_ASKPASS="$RUNNER_TEMP/git-askpass.sh"
+          export GIT_TERMINAL_PROMPT=0
+
+          git clone --quiet --bare https://github.com/lily6485/cogsci2027-network-stability-13.git "$MIRROR"
+          git -C "$MIRROR" remote add cogsci16 https://github.com/lily6485/CogSci-16.git
+
+          while IFS= read -r ref; do
+            if [[ "$ref" == "refs/heads/checkpoints/sub033-amica-latest" ]]; then
+              continue
+            fi
+            git -C "$MIRROR" push --quiet cogsci16 "$ref:$ref"
+          done < <(git -C "$MIRROR" for-each-ref --format='%(refname)' refs/heads/checkpoints/ refs/heads/results/ refs/heads/archive/)
+
+          for prefix in checkpoints results archive; do
+            if [[ "$prefix" == "checkpoints" ]]; then
+              git -C "$MIRROR" ls-remote --heads origin "refs/heads/$prefix/*" | grep -vF 'refs/heads/checkpoints/sub033-amica-latest' | sort > "$RUNNER_TEMP/source-$prefix.txt"
+              git -C "$MIRROR" ls-remote --heads cogsci16 "refs/heads/$prefix/*" | grep -vF 'refs/heads/checkpoints/sub033-amica-latest' | sort > "$RUNNER_TEMP/destination-$prefix.txt"
+            else
+              git -C "$MIRROR" ls-remote --heads origin "refs/heads/$prefix/*" | sort > "$RUNNER_TEMP/source-$prefix.txt"
+              git -C "$MIRROR" ls-remote --heads cogsci16 "refs/heads/$prefix/*" | sort > "$RUNNER_TEMP/destination-$prefix.txt"
+            fi
+            diff -u "$RUNNER_TEMP/source-$prefix.txt" "$RUNNER_TEMP/destination-$prefix.txt"
+            count="$(wc -l < "$RUNNER_TEMP/source-$prefix.txt" | tr -d ' ')"
+            echo "MIGRATED_PREFIX=$prefix REFS=$count"
+          done
+
+          source_special="$(git -C "$MIRROR" ls-remote --heads origin refs/heads/checkpoints/sub033-amica-latest | awk '{print $1}')"
+          target_special="$(git -C "$MIRROR" ls-remote --heads cogsci16 refs/heads/checkpoints/sub033-amica-latest | awk '{print $1}')"
+          test -n "$source_special"
+          test -n "$target_special"
+          echo "SUB033_SPECIAL_CHECKPOINT_PRESENT=true"
+          echo "PRIVATE_BRANCH_MIGRATION_VERIFIED=true"
+
+      - name: Remove temporary private repository clones
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/amica-private-mirror.git" "$RUNNER_TEMP/git-askpass.sh" "$RUNNER_TEMP/source-"*.txt "$RUNNER_TEMP/destination-"*.txt
+          echo "TEMPORARY_PRIVATE_REPOSITORY_CLONES_REMOVED=true"
