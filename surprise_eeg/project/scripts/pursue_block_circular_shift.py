@@ -213,6 +213,13 @@ def run_simulation(
 ) -> dict:
     if reps != 2000 and min_subjects >= 10:
         raise ValueError("The full-cohort formal run is locked to exactly 2,000 replicates")
+    raw = raw.copy()
+    raw["block"] = pd.to_numeric(
+        raw["candidate_block_index_from_digit1_runs"], errors="raise"
+    ).astype(int)
+    raw["trial"] = pd.to_numeric(
+        raw["candidate_task_trial_index"], errors="raise"
+    ).astype(int)
     validate_complete_blocks(raw)
     inclusion_before = parse_bool_series(raw["included_primary"]).to_numpy()
     included_n = int(inclusion_before.sum())
