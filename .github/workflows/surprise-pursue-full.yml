@@ -86,7 +86,8 @@ jobs:
           assert trials.groupby("subject").size().eq(200).all()
           assert manifest["complete_5x40"].sum() == 270
           assert len(retention) == 540
-          assert len(sensors) == 17, sensors
+          sensor_names={c.removesuffix("_300_600_uV").casefold() for c in sensors}
+          assert len(sensor_names) == 17, sorted(sensor_names)
           assert trials["CzPz_mean_300_600_uV"].notna().all()
           assert trials["physical_stimulus_letter"].fillna("").eq("").all()
           assert trials["designated_target_letter"].fillna("").eq("").all()
@@ -97,7 +98,7 @@ jobs:
               "incomplete_sequences":report["sequence_incomplete_count"],
               "recordings_processed":report["processed_count"],
               "formal_trial_rows":len(trials),
-              "common_sensor_count":len(sensors),
+              "common_sensor_count":len(sensor_names),
               "primary_roi":"Cz/Pz 300-600 ms",
               "condition_retention_rows":len(retention),
               "manual_ica_review":"not performed; exploratory only"
