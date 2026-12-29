@@ -1,6 +1,6 @@
 {
-  "batch": "special-case-sub-033-existing-fullrecording-amica-result",
-  "attempt": 4,
+  "batch": "special-case-sub-033-source-provenance-path-normalization",
+  "attempt": 5,
   "participants": [
     {
       "participant_id": "sub-033",
