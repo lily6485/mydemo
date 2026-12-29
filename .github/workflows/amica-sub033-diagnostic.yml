@@ -83,7 +83,7 @@ jobs:
           import json, os, urllib.request, urllib.error
           token = os.environ["PRIVATE_REPO_TOKEN"]
           request = urllib.request.Request(
-              "https://api.github.com/repos/lily6485/cogsci2027-network-stability-13",
+              "https://api.github.com/repos/lily6485/CogSci-16",
               headers={
                   "Authorization": f"Bearer {token}",
                   "Accept": "application/vnd.github+json",
@@ -103,7 +103,7 @@ jobs:
       - name: Checkout private results destination
         uses: actions/checkout@v4
         with:
-          repository: lily6485/cogsci2027-network-stability-13
+          repository: lily6485/CogSci-16
           ref: main
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           path: private-repo
