@@ -60,8 +60,14 @@ jobs:
           git clone --quiet --bare https://github.com/lily6485/cogsci2027-network-stability-13.git "$MIRROR"
           git -C "$MIRROR" remote add cogsci16 https://github.com/lily6485/CogSci-16.git
 
-          # The 63 standard checkpoint refs were copied in the first pass.
-          # sub-033 was reconstructed from its 18 checkpoint files without its workflow file.
+          # Sync all standard exact-state checkpoint refs; keep the special sub-033 branch reconstructed without workflow files.
+          while IFS= read -r ref; do
+            if [[ "$ref" == "refs/heads/checkpoints/sub033-amica-latest" ]]; then
+              continue
+            fi
+            git -C "$MIRROR" push --quiet cogsci16 "$ref:$ref"
+          done < <(git -C "$MIRROR" for-each-ref --format='%(refname)' refs/heads/checkpoints/)
+
           git -C "$MIRROR" ls-remote --heads origin 'refs/heads/checkpoints/*' | grep -vF 'refs/heads/checkpoints/sub033-amica-latest' | sort > "$RUNNER_TEMP/source-checkpoints.txt"
           git -C "$MIRROR" ls-remote --heads cogsci16 'refs/heads/checkpoints/*' | grep -vF 'refs/heads/checkpoints/sub033-amica-latest' | sort > "$RUNNER_TEMP/destination-checkpoints.txt"
           diff -u "$RUNNER_TEMP/source-checkpoints.txt" "$RUNNER_TEMP/destination-checkpoints.txt"
