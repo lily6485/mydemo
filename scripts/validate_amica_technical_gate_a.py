@@ -108,6 +108,11 @@ STOP_REASONS = {
 }
 
 
+def preserve_bids_source_path(path: Path) -> Path:
+    """Make a BIDS source path absolute without resolving its Git-annex symlink."""
+    return path.absolute()
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as stream:
@@ -614,7 +619,7 @@ def main() -> int:
         args.upstream_reader.resolve(),
         args.prepared_fdt.resolve() if args.prepared_fdt else None,
         args.current_prep_json.resolve() if args.current_prep_json else None,
-        args.source_set_file.resolve() if args.source_set_file else None,
+        preserve_bids_source_path(args.source_set_file) if args.source_set_file else None,
         args.source_fdt.resolve() if args.source_fdt else None,
     )
     args.output_json.parent.mkdir(parents=True, exist_ok=True)
