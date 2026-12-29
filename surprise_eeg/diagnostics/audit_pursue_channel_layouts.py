@@ -55,7 +55,7 @@ def main():
             r.raise_for_status()
             dest.write_bytes(r.content)
             with dest.open("r", encoding="utf-8-sig", newline="") as f:
-                rows = list(csv.DictReader(f, delimiter="\\t"))
+                rows = list(csv.DictReader(f, delimiter="\t"))
             if not rows:
                 failures += 1
                 continue
