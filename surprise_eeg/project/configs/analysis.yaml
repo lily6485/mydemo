@@ -1,0 +1,19 @@
+project:
+  title: "Identifiability of Surprise Models in Visual Oddball EEG"
+  status: "planning"
+datasets:
+  development: "ERP CORE"
+  independent_evaluation: "PURSUE P300 (OpenNeuro ds007056)"
+timing:
+  p3_window_ms: [300, 600] # Verify against task timing before freezing.
+simulation:
+  repetitions_per_scenario: 500
+  random_seed: 20271207
+inference:
+  bootstrap_repetitions: 2000
+  confidence_level: 0.95
+guardrails:
+  do_not_commit_raw_data: true
+  do_not_tune_on_independent_dataset: true
+  distinguish_outcome_surprise_from_information_gain: true
+  preregister_before_confirmatory_outcome_inspection: true

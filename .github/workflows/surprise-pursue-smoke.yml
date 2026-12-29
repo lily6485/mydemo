@@ -1,0 +1,100 @@
+name: PURSUE independent EEG smoke test (common 17 channels)
+
+on:
+  push:
+    branches: [compute/surprise-eeg-pursue]
+    paths:
+      - "surprise_eeg/project/**"
+      - ".github/workflows/surprise-pursue-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: surprise_eeg/project
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11.18"
+      - name: Install frozen research and EEG dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install -e ".[dev]"
+          python -m pip install mne==1.13.2 eeglabio==0.1.4 requests==2.34.2
+          python -m pip check
+      - name: Run unit tests including alternate-montage regression
+        run: |
+          set -euo pipefail
+          python -m pytest -q \
+            tests/test_event_audit.py \
+            tests/test_pursue_event_mapping.py \
+            tests/test_pursue_preprocessing.py \
+            tests/test_pursue_loso_model_cv.py \
+            tests/test_models.py \
+            tests/test_categorical_models.py
+      - name: Smoke-test two real PURSUE recordings on the pinned 500-Hz source
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/pursue_smoke"
+          log="$RUNNER_TEMP/pursue_smoke_internal.log"
+          if ! python -m scripts.run_pursue_eeg_preprocessing \
+              --output-dir "$out" --max-subjects 2 --sleep-seconds 0 >"$log" 2>&1; then
+            python - "$out/pursue_preprocessing_report.json" <<'PY'
+          import collections, json, pathlib, sys
+          p=pathlib.Path(sys.argv[1])
+          if p.exists():
+              d=json.loads(p.read_text())
+              types=collections.Counter(str(e.get("error","")).split(":")[0] for e in d.get("errors",[]))
+              print(json.dumps({
+                  "status":"FAIL",
+                  "processed_count":d.get("processed_count"),
+                  "processing_error_count":d.get("processing_error_count"),
+                  "error_types":dict(types)
+              },indent=2))
+          else:
+              print("PURSUE_SMOKE=FAIL; no preprocessing report was created")
+          PY
+            exit 1
+          fi
+          python - "$out" <<'PY'
+          import json, pathlib, sys
+          import pandas as pd
+          root=pathlib.Path(sys.argv[1])
+          report=json.loads((root/"pursue_preprocessing_report.json").read_text())
+          trials=pd.read_csv(root/"pursue_trial_level_eeg.tsv.gz",sep=chr(9))
+          qc=pd.read_csv(root/"pursue_participant_qc.tsv",sep=chr(9))
+          sensor=[c for c in trials.columns if c.endswith("_300_600_uV") and c not in {
+              "CzPz_mean_300_600_uV","CzPz_mean_250_500_uV"
+          }]
+          assert report["complete_sequence_count"] == 270, report
+          assert report["processed_count"] == 2, report
+          assert report["processing_error_count"] == 0, report
+          assert len(qc) == 2
+          assert len(trials) == 400
+          assert len(sensor) == 17, sensor
+          assert {"Cz_300_600_uV","Pz_300_600_uV","CzPz_mean_300_600_uV"}.issubset(trials.columns)
+          assert trials["CzPz_mean_300_600_uV"].notna().all()
+          assert trials["physical_stimulus_letter"].fillna("").eq("").all()
+          assert trials["designated_target_letter"].fillna("").eq("").all()
+          print(json.dumps({
+              "status":"PASS",
+              "dataset_id":report["dataset_id"],
+              "source_commit":report["source_commit"],
+              "complete_sequences_detected":report["complete_sequence_count"],
+              "smoke_recordings_processed":report["processed_count"],
+              "smoke_trial_rows":len(trials),
+              "common_sensor_count":len(sensor),
+              "primary_roi":"Cz/Pz 300-600 ms",
+              "manual_ica_review":"not performed; exploratory only",
+              "raw_data_or_trial_tables_uploaded":False
+          },indent=2))
+          PY
