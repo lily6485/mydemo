@@ -177,9 +177,11 @@ def validate_upstream_reader_dimensions(run_dir: Path, summary: dict[str, Any]) 
 
     mean = read_f64("mean")
     n_channels = int(mean.size)
-    sphere_flat = read_f64("S")
-    if sphere_flat.size != n_channels * n_channels:
-        raise ValueError("S dimensions do not match the full data-space mean dimension")
+    sphere_all = read_f64("S")
+    sphere_count = n_channels * n_channels
+    if sphere_all.size < sphere_count:
+        raise ValueError("S is shorter than the full data-space dimensions requested by the pinned reader")
+    sphere_flat = sphere_all[:sphere_count]
     sphere = sphere_flat.reshape((n_channels, n_channels), order="F")
 
     comp_path = run_dir / "comp_list"
@@ -244,7 +246,11 @@ def validate_upstream_reader_dimensions(run_dir: Path, summary: dict[str, Any]) 
         "S_shape": [n_channels, n_channels],
         "mean_shape": [n_channels, 1],
         "comp_list_shape": [n_components, num_models],
+        "comp_list_total_values": int(comp_all.size),
+        "comp_list_trailing_values_ignored_by_reader": int(comp_all.size - comp_count),
         "c_shape": [n_components, num_models],
+        "c_trailing_values_ignored_by_reader": int(c_all.size - c_count),
+        "S_trailing_values_ignored_by_reader": int(sphere_all.size - sphere_count),
         "mixture_parameter_shape": [n_mix, n_components, num_models],
         "derived_data_space_mixing_shape": list(derived_mixing.shape),
         "raw_A_file_values": int(a_raw.size),
