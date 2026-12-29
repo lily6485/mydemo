@@ -114,6 +114,10 @@ jobs:
           assert len(offsets) == 2000 and offsets.iteration.nunique() == 2000
           assert offsets.n_subject_blocks.eq(1350).all()
           assert offsets.offset_min.ge(1).all() and offsets.offset_max.le(39).all()
+          assert len(block_offsets) == 2700000
+          assert block_offsets.groupby("iteration").size().eq(1350).all()
+          assert not block_offsets.duplicated(["iteration","subject","block"]).any()
+          assert block_offsets.offset_trials.between(1,39).all()
           manifest={}
           for p in sorted(root.iterdir()):
               if p.is_file():
@@ -127,6 +131,7 @@ jobs:
               "iteration_records":len(records),
               "null_summary_rows":len(summary),
               "offset_audit_rows":len(offsets),
+              "block_offset_records":len(block_offsets),
               "artifact_files":manifest
           },indent=2))
           PY
