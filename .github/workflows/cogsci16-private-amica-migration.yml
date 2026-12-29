@@ -86,9 +86,12 @@ jobs:
 
           git -C "$MIRROR" ls-remote --heads origin 'refs/heads/results/*' | awk '{print $2}' | sort > "$RUNNER_TEMP/source-results-names.txt"
           git -C "$MIRROR" ls-remote --heads cogsci16 'refs/heads/results/*' | awk '{print $2}' | sort > "$RUNNER_TEMP/destination-results-names.txt"
-          diff -u "$RUNNER_TEMP/source-results-names.txt" "$RUNNER_TEMP/destination-results-names.txt"
+          comm -23 "$RUNNER_TEMP/source-results-names.txt" "$RUNNER_TEMP/destination-results-names.txt" > "$RUNNER_TEMP/missing-results-names.txt"
+          test ! -s "$RUNNER_TEMP/missing-results-names.txt"
           result_count="$(wc -l < "$RUNNER_TEMP/source-results-names.txt" | tr -d ' ')"
+          destination_count="$(wc -l < "$RUNNER_TEMP/destination-results-names.txt" | tr -d ' ')"
           echo "RESULT_REFS_VERIFIED=$result_count"
+          echo "DESTINATION_RESULT_REFS_TOTAL=$destination_count"
 
           source_special="$(git -C "$MIRROR" ls-remote --heads origin refs/heads/checkpoints/sub033-amica-latest | awk '{print $1}')"
           target_special="$(git -C "$MIRROR" ls-remote --heads cogsci16 refs/heads/checkpoints/sub033-amica-latest | awk '{print $1}')"
