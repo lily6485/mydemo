@@ -33,14 +33,14 @@ jobs:
           if d.get("destination") != "lily6485/CogSci-16":
               raise SystemExit("Unexpected private destination repository")
           if d.get("include_branches") != ["checkpoints/*", "results/*"]:
-              raise SystemExit("Migration scope must be the explicit checkpoint/results/archive allowlist")
+              raise SystemExit("Migration scope must be the explicit checkpoint/results allowlist")
           print("PRIVATE_BRANCH_MIGRATION_SCOPE=VALIDATED")
           PY
 
-      - name: Copy allowlisted private refs without exposing their contents
+      - name: Migrate checkpoint refs and filtered result histories
         env:
-          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
-          MIRROR: ${{ runner.temp }}/amica-private-mirror.git
+          PRIVATE_REPO_TOKEN: \${{ secrets.PRIVATE_REPO_TOKEN }}
+          MIRROR: \${{ runner.temp }}/amica-private-mirror.git
         shell: bash
         run: |
           set -euo pipefail
@@ -60,25 +60,35 @@ jobs:
           git clone --quiet --bare https://github.com/lily6485/cogsci2027-network-stability-13.git "$MIRROR"
           git -C "$MIRROR" remote add cogsci16 https://github.com/lily6485/CogSci-16.git
 
-          while IFS= read -r ref; do
-            if [[ "$ref" == "refs/heads/checkpoints/sub033-amica-latest" ]]; then
-              continue
+          # The 63 standard checkpoint refs were copied in the first pass.
+          # sub-033 was reconstructed from its 18 checkpoint files without its workflow file.
+          git -C "$MIRROR" ls-remote --heads origin 'refs/heads/checkpoints/*' | grep -vF 'refs/heads/checkpoints/sub033-amica-latest' | sort > "$RUNNER_TEMP/source-checkpoints.txt"
+          git -C "$MIRROR" ls-remote --heads cogsci16 'refs/heads/checkpoints/*' | grep -vF 'refs/heads/checkpoints/sub033-amica-latest' | sort > "$RUNNER_TEMP/destination-checkpoints.txt"
+          diff -u "$RUNNER_TEMP/source-checkpoints.txt" "$RUNNER_TEMP/destination-checkpoints.txt"
+          checkpoint_count="$(wc -l < "$RUNNER_TEMP/source-checkpoints.txt" | tr -d ' ')"
+          test "$checkpoint_count" = "63"
+          echo "CHECKPOINT_REFS_VERIFIED=$checkpoint_count"
+
+          mapfile -t result_refs < <(git -C "$MIRROR" for-each-ref --format='%(refname)' refs/heads/results/)
+          if (("\${#result_refs[@]}" > 0)); then
+            git -C "$MIRROR" filter-branch --force --index-filter \
+              'git rm --cached -r --ignore-unmatch .github/workflows' \
+              --prune-empty -- "\${result_refs[@]}"
+          fi
+
+          for ref in "\${result_refs[@]}"; do
+            if git -C "$MIRROR" cat-file -e "$ref:.github/workflows/amica-benchmark.yml" 2>/dev/null; then
+              echo "Workflow file still present in filtered result ref: $ref" >&2
+              exit 1
             fi
             git -C "$MIRROR" push --quiet cogsci16 "$ref:$ref"
-          done < <(git -C "$MIRROR" for-each-ref --format='%(refname)' refs/heads/checkpoints/ refs/heads/results/)
-
-          for prefix in checkpoints results; do
-            if [[ "$prefix" == "checkpoints" ]]; then
-              git -C "$MIRROR" ls-remote --heads origin "refs/heads/$prefix/*" | grep -vF 'refs/heads/checkpoints/sub033-amica-latest' | sort > "$RUNNER_TEMP/source-$prefix.txt"
-              git -C "$MIRROR" ls-remote --heads cogsci16 "refs/heads/$prefix/*" | grep -vF 'refs/heads/checkpoints/sub033-amica-latest' | sort > "$RUNNER_TEMP/destination-$prefix.txt"
-            else
-              git -C "$MIRROR" ls-remote --heads origin "refs/heads/$prefix/*" | sort > "$RUNNER_TEMP/source-$prefix.txt"
-              git -C "$MIRROR" ls-remote --heads cogsci16 "refs/heads/$prefix/*" | sort > "$RUNNER_TEMP/destination-$prefix.txt"
-            fi
-            diff -u "$RUNNER_TEMP/source-$prefix.txt" "$RUNNER_TEMP/destination-$prefix.txt"
-            count="$(wc -l < "$RUNNER_TEMP/source-$prefix.txt" | tr -d ' ')"
-            echo "MIGRATED_PREFIX=$prefix REFS=$count"
           done
+
+          git -C "$MIRROR" ls-remote --heads origin 'refs/heads/results/*' | awk '{print $2}' | sort > "$RUNNER_TEMP/source-results-names.txt"
+          git -C "$MIRROR" ls-remote --heads cogsci16 'refs/heads/results/*' | awk '{print $2}' | sort > "$RUNNER_TEMP/destination-results-names.txt"
+          diff -u "$RUNNER_TEMP/source-results-names.txt" "$RUNNER_TEMP/destination-results-names.txt"
+          result_count="$(wc -l < "$RUNNER_TEMP/source-results-names.txt" | tr -d ' ')"
+          echo "RESULT_REFS_VERIFIED=$result_count"
 
           source_special="$(git -C "$MIRROR" ls-remote --heads origin refs/heads/checkpoints/sub033-amica-latest | awk '{print $1}')"
           target_special="$(git -C "$MIRROR" ls-remote --heads cogsci16 refs/heads/checkpoints/sub033-amica-latest | awk '{print $1}')"
