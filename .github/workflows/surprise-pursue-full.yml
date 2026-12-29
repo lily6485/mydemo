@@ -1,0 +1,176 @@
+name: PURSUE full independent EEG evaluation (aggregate-only public output)
+
+on:
+  push:
+    branches: [compute/surprise-eeg-pursue]
+    paths:
+      - "surprise_eeg/project/runs/pursue-full-request.json"
+
+permissions:
+  contents: read
+
+jobs:
+  full-cohort:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    defaults:
+      run:
+        working-directory: surprise_eeg/project
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11.18"
+      - name: Install frozen research and EEG dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install -e ".[dev]"
+          python -m pip install mne==1.13.2 eeglabio==0.1.4 requests==2.34.2
+          python -m pip check
+      - name: Run unit tests before full-cohort compute
+        run: |
+          set -euo pipefail
+          python -m pytest -q \
+            tests/test_event_audit.py \
+            tests/test_pursue_event_mapping.py \
+            tests/test_pursue_preprocessing.py \
+            tests/test_pursue_loso_model_cv.py \
+            tests/test_models.py \
+            tests/test_categorical_models.py
+      - name: Process all complete PURSUE recordings on the pinned 500-Hz source
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/pursue_full"
+          log="$RUNNER_TEMP/pursue_full_internal.log"
+          if ! python -m scripts.run_pursue_eeg_preprocessing \
+              --output-dir "$out" --max-subjects 0 --sleep-seconds 0.1 >"$log" 2>&1; then
+            python - "$out/pursue_preprocessing_report.json" <<'PY'
+          import collections, json, pathlib, sys
+          p=pathlib.Path(sys.argv[1])
+          if p.exists():
+              d=json.loads(p.read_text())
+              types=collections.Counter(str(e.get("error","")).split(":")[0] for e in d.get("errors",[]))
+              print(json.dumps({
+                  "status":"FAIL",
+                  "complete_sequence_count":d.get("complete_sequence_count"),
+                  "processed_count":d.get("processed_count"),
+                  "processing_error_count":d.get("processing_error_count"),
+                  "error_types":dict(types)
+              },indent=2))
+          else:
+              print("PURSUE_FULL_PREPROCESSING=FAIL; no report was created")
+          PY
+            exit 1
+          fi
+          python - "$out" <<'PY'
+          import json, pathlib, sys
+          import pandas as pd
+          root=pathlib.Path(sys.argv[1])
+          report=json.loads((root/"pursue_preprocessing_report.json").read_text())
+          trials=pd.read_csv(root/"pursue_trial_level_eeg.tsv.gz",sep=chr(9))
+          qc=pd.read_csv(root/"pursue_participant_qc.tsv",sep=chr(9))
+          manifest=pd.read_csv(root/"pursue_event_manifest.tsv",sep=chr(9))
+          retention=pd.read_csv(root/"pursue_retention_by_condition.tsv",sep=chr(9))
+          sensors=[c for c in trials.columns if c.endswith("_300_600_uV") and c not in {
+              "CzPz_mean_300_600_uV","CzPz_mean_250_500_uV"
+          }]
+          assert report["index_store_count"] == 286, report
+          assert report["complete_sequence_count"] == 270, report
+          assert report["processed_count"] == 270, report
+          assert report["processing_error_count"] == 0, report
+          assert report["sequence_incomplete_count"] == 16, report
+          assert len(qc) == 270 and qc["subject"].nunique() == 270
+          assert len(trials) == 54000
+          assert trials.groupby("subject").size().eq(200).all()
+          assert manifest["complete_5x40"].sum() == 270
+          assert len(retention) == 540
+          assert len(sensors) == 17, sensors
+          assert trials["CzPz_mean_300_600_uV"].notna().all()
+          assert trials["physical_stimulus_letter"].fillna("").eq("").all()
+          assert trials["designated_target_letter"].fillna("").eq("").all()
+          print(json.dumps({
+              "status":"PURSUE_PREPROCESSING_PASS",
+              "recordings_indexed":report["index_store_count"],
+              "complete_sequences":report["complete_sequence_count"],
+              "incomplete_sequences":report["sequence_incomplete_count"],
+              "recordings_processed":report["processed_count"],
+              "formal_trial_rows":len(trials),
+              "common_sensor_count":len(sensors),
+              "primary_roi":"Cz/Pz 300-600 ms",
+              "condition_retention_rows":len(retention),
+              "manual_ica_review":"not performed; exploratory only"
+          },indent=2))
+          PY
+      - name: Run frozen-candidate PURSUE LOSO and 2,000-participant bootstrap
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m scripts.pursue_loso_model_cv \
+            --results-dir "$RUNNER_TEMP/pursue_full" \
+            --output-dir "$RUNNER_TEMP/pursue_loso" \
+            --bootstrap 2000 \
+            --seed 20261229 >"$RUNNER_TEMP/pursue_loso_internal.log" 2>&1
+      - name: Validate alignment and print aggregate-only results
+        run: |
+          python - "$RUNNER_TEMP/pursue_full" "$RUNNER_TEMP/pursue_loso" "$GITHUB_SHA" "$GITHUB_RUN_ID" <<'PY'
+          import json, pathlib, sys
+          import pandas as pd
+          pre=pathlib.Path(sys.argv[1])
+          cv=pathlib.Path(sys.argv[2])
+          code_sha=sys.argv[3]
+          run_id=sys.argv[4]
+          report=json.loads((cv/"pursue_loso_model_cv_report.json").read_text())
+          assert report["n_complete_sequences"] == 270, report
+          assert report["n_formal_trials"] == 54000, report
+          assert report["n_participants_included_primary"] >= 10, report
+          summaries={}
+          for family, stem in [
+              ("target_status","pursue_target_status"),
+              ("physical_category","pursue_physical_category"),
+          ]:
+              score=pd.read_csv(cv/f"{stem}_loso_model_scores.tsv",sep=chr(9))
+              pred=pd.read_csv(cv/f"{stem}_loso_trial_predictions.tsv",sep=chr(9))
+              boot=pd.read_csv(cv/f"{stem}_loso_paired_bootstrap.tsv",sep=chr(9))
+              assert score.subject.nunique() >= 10
+              assert pred.subject.nunique() >= 10
+              assert pred.duplicated(["subject","row_index","model"]).sum() == 0
+              assert set(boot.bootstrap_reps) == {2000}
+              keys=[
+                  set(zip(g.subject.astype(str),g.row_index.astype(int)))
+                  for _,g in pred.groupby("model")
+              ]
+              common=set.intersection(*keys)
+              assert len(common) > 0
+              observed=pred.pivot_table(
+                  index=["subject","row_index"],columns="model",values="observed_P3_uV"
+              )
+              assert (observed.nunique(axis=1) <= 1).all()
+              summaries[family]={
+                  "models":report[f"{family}_family"]["models"],
+                  "baseline_model":report[f"{family}_family"]["baseline_model"],
+                  "n_subjects_with_primary_trials":int(score.subject.nunique()),
+                  "n_common_heldout_subject_trial_keys":len(common),
+                  "bootstrap_repetitions":2000,
+                  "aggregate_bootstrap_rows":json.loads(boot.to_json(orient="records")),
+              }
+          result={
+              "status":"PURSUE_FULL_LOSO_PASS",
+              "dataset":"OpenNeuro ds007056 / NEMAR on007056",
+              "dataset_source_commit":"e23b1711983de2561c7dc40cc2736ed346a8d651",
+              "private_source_branch_commit":"b6b3d1d13ff53880a7befcde012f4f61ade48d05",
+              "public_compute_commit":code_sha,
+              "workflow_run_id":run_id,
+              "n_complete_sequences":report["n_complete_sequences"],
+              "n_formal_trials":report["n_formal_trials"],
+              "n_included_primary_trials":report["n_included_primary_trials"],
+              "n_participants_included_primary":report["n_participants_included_primary"],
+              "cv":"leave-one-subject-out; all nuisance coding, RT imputation, scaling and coefficients fitted in outer training folds",
+              "target_status_family":summaries["target_status"],
+              "physical_category_family":summaries["physical_category"],
+              "interpretation":"Independent-cohort pre-ICA exploratory evaluation only. No winner or confirmed neural mechanism. Blinded ICA review and negative-control gate remain open.",
+              "public_output_policy":"Only aggregate model-level bootstrap summaries are printed. Raw EEG, trial-level tables, participant-level QC, source manifests, LOSO subject scores and trial predictions remain on the ephemeral runner and are not uploaded."
+          }
+          print(json.dumps(result,indent=2,ensure_ascii=False))
+          PY
