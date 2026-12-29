@@ -572,6 +572,10 @@ def run_simulation(
     pd.DataFrame(offset_audit).to_csv(
         output_dir / "pursue_circular_shift_offset_audit.tsv", sep="\t", index=False
     )
+    pd.DataFrame(offset_rows).to_csv(
+        output_dir / "pursue_circular_shift_block_offsets.tsv.gz",
+        sep="\\t", index=False, compression="gzip"
+    )
     observed.to_csv(output_dir / "pursue_circular_shift_observed_loso.tsv",
                     sep="\t", index=False)
     report = {
