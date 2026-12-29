@@ -80,7 +80,8 @@ jobs:
           assert report["processing_error_count"] == 0, report
           assert len(qc) == 2
           assert len(trials) == 400
-          assert len(sensor) == 17, sensor
+          sensor_names={c.removesuffix("_300_600_uV").casefold() for c in sensor}
+          assert len(sensor_names) == 17, sorted(sensor_names)
           assert {"Cz_300_600_uV","Pz_300_600_uV","CzPz_mean_300_600_uV"}.issubset(trials.columns)
           assert trials["CzPz_mean_300_600_uV"].notna().all()
           assert trials["physical_stimulus_letter"].fillna("").eq("").all()
@@ -92,7 +93,7 @@ jobs:
               "complete_sequences_detected":report["complete_sequence_count"],
               "smoke_recordings_processed":report["processed_count"],
               "smoke_trial_rows":len(trials),
-              "common_sensor_count":len(sensor),
+              "common_sensor_count":len(sensor_names),
               "primary_roi":"Cz/Pz 300-600 ms",
               "manual_ica_review":"not performed; exploratory only",
               "raw_data_or_trial_tables_uploaded":False
