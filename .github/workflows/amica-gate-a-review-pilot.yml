@@ -22,15 +22,18 @@ jobs:
       PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
       DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
       AMICA_COMMIT: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
-      DATASET_ROOT: ${{ runner.temp }}/ds003838
-      PRIVATE_REPO: ${{ runner.temp }}/CogSci-16
-      RESULT_WORKTREE: ${{ runner.temp }}/amica-result-worktree
-      CHECKPOINT_WORKTREE: ${{ runner.temp }}/amica-checkpoint-worktree
-      UPSTREAM_ROOT: ${{ runner.temp }}/amica-upstream
-      PREP_DIR: ${{ runner.temp }}/amica-prep
-      OUT_DIR: ${{ runner.temp }}/gate-a-output
     steps:
       - uses: actions/checkout@v4
+
+      - name: Set runner-local paths
+        run: |
+          echo "DATASET_ROOT=$RUNNER_TEMP/ds003838" >> "$GITHUB_ENV"
+          echo "PRIVATE_REPO=$RUNNER_TEMP/CogSci-16" >> "$GITHUB_ENV"
+          echo "RESULT_WORKTREE=$RUNNER_TEMP/amica-result-worktree" >> "$GITHUB_ENV"
+          echo "CHECKPOINT_WORKTREE=$RUNNER_TEMP/amica-checkpoint-worktree" >> "$GITHUB_ENV"
+          echo "UPSTREAM_ROOT=$RUNNER_TEMP/amica-upstream" >> "$GITHUB_ENV"
+          echo "PREP_DIR=$RUNNER_TEMP/amica-prep" >> "$GITHUB_ENV"
+          echo "OUT_DIR=$RUNNER_TEMP/gate-a-output" >> "$GITHUB_ENV"
 
       - name: Validate pilot request
         id: plan
@@ -57,6 +60,10 @@ jobs:
           print(f"run_id={run_id}")
           print(f"result_path=results/preprocessing/amica-full-recording/{pid}/run-{run_id}")
           PY
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
 
       - name: Install public-runner dependencies
         run: |
