@@ -483,6 +483,7 @@ def run_simulation(
 
     simulation_rows = []
     offset_audit = []
+    offset_rows = []
     for iteration in range(1, reps + 1):
         shifted, offsets = circular_shift_predictors(raw, rng)
         # Critical ordering: rotate complete original blocks first, then apply
@@ -505,6 +506,7 @@ def run_simulation(
                 row["iteration"] = iteration
                 simulation_rows.append(row)
         offsets_array = np.array([x["offset_trials"] for x in offsets], dtype=int)
+        offset_rows.extend({"iteration": iteration, **entry} for entry in offsets)
         offset_audit.append({
             "iteration": iteration,
             "n_subject_blocks": len(offsets),
@@ -597,10 +599,12 @@ def run_simulation(
         "iteration_records": len(sims),
         "expected_iteration_records": expected_records,
         "offset_audit_records": len(offset_audit),
+        "block_offset_records": len(offset_rows),
         "files": [
             "pursue_circular_shift_iteration_records.tsv.gz",
             "pursue_circular_shift_null_summary.tsv",
             "pursue_circular_shift_offset_audit.tsv",
+            "pursue_circular_shift_block_offsets.tsv.gz",
             "pursue_circular_shift_observed_loso.tsv",
         ],
         "interpretation_caution": "Pre-ICA exploratory inference only; no winning model or confirmed neural mechanism is declared.",
