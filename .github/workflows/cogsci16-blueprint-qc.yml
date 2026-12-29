@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lily6485/CogSci-16
-          ref: fix/raw-qc-tsv-delimiters
+          ref: main
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           path: cogsci16
 
@@ -119,8 +119,50 @@ jobs:
           assert d["channel_count"] == 63
           assert d["sample_count_per_channel"] > 0
           PY
+            test -s "$out/continuous_raw_channel_qc.tsv"
             echo "RAW_QC_COMPLETED=$participant"
+            datalad -C "$DATASET_ROOT" drop --reckless availability "$participant/eeg" >/dev/null 2>&1
+            echo "RAW_DATA_DROPPED=$participant"
           done
+          python - "$QC_ROOT" <<'PY'
+          import csv, json, pathlib, sys
+          root=pathlib.Path(sys.argv[1])
+          rows=[]
+          for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+              report=json.loads((folder/"continuous_raw_qc.json").read_text())
+              with (folder/"continuous_raw_channel_qc.tsv").open(newline="") as stream:
+                  channels=list(csv.DictReader(stream,delimiter="\\t"))
+              def values(key):
+                  return sorted(float(row[key])*1e6 for row in channels)
+              def percentile(vals,p):
+                  return vals[int((len(vals)-1)*p)]
+              maxima=values("max_abs_v")
+              deviations=values("std_v")
+              rows.append({
+                  "participant_id":report["participant_id"],
+                  "sampling_frequency_hz":report["sampling_frequency_hz"],
+                  "channel_count":report["channel_count"],
+                  "sample_count_per_channel":report["sample_count_per_channel"],
+                  "recording_duration_seconds":report["recording_duration_seconds"],
+                  "nonfinite_sample_count":report["nonfinite_sample_count"],
+                  "exact_constant_channel_count":report["exact_constant_channel_count"],
+                  "annotation_count":report["annotation_count"],
+                  "channels_with_adjacent_equal_samples":sum(int(row["adjacent_equal_sample_pairs"])>0 for row in channels),
+                  "max_abs_uV_median":percentile(maxima,.5),
+                  "max_abs_uV_p95":percentile(maxima,.95),
+                  "max_abs_uV_max":maxima[-1],
+                  "channel_std_uV_median":percentile(deviations,.5),
+                  "channel_std_uV_p95":percentile(deviations,.95),
+                  "channel_std_uV_max":deviations[-1],
+              })
+          if not rows:
+              raise SystemExit("No participant QC reports found")
+          with (root/"cohort_raw_qc_summary.tsv").open("w",newline="") as stream:
+              writer=csv.DictWriter(stream,fieldnames=list(rows[0]),delimiter="\\t")
+              writer.writeheader()
+              writer.writerows(rows)
+          print("RAW_QC_PARTICIPANTS_SUMMARIZED="+str(len(rows)))
+          PY
 
       - name: Archive QC reports to a private CogSci-16 results branch
         env:
@@ -139,6 +181,8 @@ jobs:
           cp -R "$QC_ROOT/." "$RUNNER_TEMP/private-cogsci16/$dest/"
           python - "$RUNNER_TEMP/private-cogsci16/$dest/provenance.json" <<'PY'
           import json, os, pathlib, subprocess, sys
+          root=pathlib.Path(os.environ["QC_ROOT"])
+          participants=sorted(p.name for p in root.iterdir() if p.is_dir())
           d={
             "execution_repository":"lily6485/mydemo",
             "execution_branch":os.environ["GITHUB_REF_NAME"],
@@ -149,6 +193,8 @@ jobs:
             "dataset_git_commit":"2b2929557878cbd1278c7ef5281f6f875b74152a",
             "analysis_code_commit":subprocess.check_output(["git","-C","cogsci16","rev-parse","HEAD"],text=True).strip(),
             "analysis_stage":"descriptive_continuous_raw_eeg_qc",
+            "participant_count":len(participants),
+            "participants":participants,
             "raw_eeg_transferred":False,
             "prepared_fdt_transferred":False,
             "automatic_bad_channel_rejection":False
