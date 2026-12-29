@@ -157,7 +157,7 @@ jobs:
           PY
           git -C "$RUNNER_TEMP/private-cogsci16" config user.name "CogSci-16 public-runner QC"
           git -C "$RUNNER_TEMP/private-cogsci16" config user.email "research-bot@example.invalid"
-          git -C "$RUNNER_TEMP/private-cogsci16" add "$dest"
+          git -C "$RUNNER_TEMP/private-cogsci16" add -f "$dest"
           git -C "$RUNNER_TEMP/private-cogsci16" commit -m "Archive full-rate raw EEG QC from public runner"
           commit="$(git -C "$RUNNER_TEMP/private-cogsci16" rev-parse HEAD)"
           git -C "$RUNNER_TEMP/private-cogsci16" push origin "HEAD:refs/heads/$result_branch"
@@ -174,11 +174,19 @@ jobs:
           DATASET_ROOT: ${{ runner.temp }}/ds003838
           QC_ROOT: ${{ runner.temp }}/cogsci16-raw-qc
         run: |
-          set +e
+          set -euo pipefail
           if [[ -d "$DATASET_ROOT" ]]; then
-            datalad -C "$DATASET_ROOT" drop --what all --reckless availability >/dev/null 2>&1
+            datalad -C "$DATASET_ROOT" drop --what all --reckless availability >/dev/null 2>&1 || true
+            chmod -R u+rwX "$DATASET_ROOT" 2>/dev/null || true
+          fi
+          if [[ -d "$QC_ROOT" ]]; then
+            chmod -R u+rwX "$QC_ROOT" 2>/dev/null || true
+          fi
+          if [[ -d "$RUNNER_TEMP/private-cogsci16" ]]; then
+            chmod -R u+rwX "$RUNNER_TEMP/private-cogsci16" 2>/dev/null || true
           fi
           rm -rf "$DATASET_ROOT" "$QC_ROOT" "$RUNNER_TEMP/private-cogsci16"
           test ! -e "$DATASET_ROOT"
           test ! -e "$QC_ROOT"
+          test ! -e "$RUNNER_TEMP/private-cogsci16"
           echo "TEMPORARY_PARTICIPANT_DATA_REMOVED=true"
