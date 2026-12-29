@@ -1,0 +1,11 @@
+{
+  "source": "lily6485/cogsci2027-network-stability-13",
+  "destination": "lily6485/CogSci-16",
+  "include_branches": [
+    "checkpoints/*",
+    "results/*",
+    "archive/*"
+  ],
+  "purpose": "preserve existing exact-state AMICA checkpoints and derived outputs before retargeting the public workflow",
+  "attempt": 4
+}
