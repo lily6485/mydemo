@@ -136,6 +136,9 @@ jobs:
               "block_offset_records":len(block_offsets),
               "artifact_files":manifest
           },indent=2))
+          print("CIRCULAR_SHIFT_NULL_SUMMARY_TSV_BEGIN")
+          print(summary.to_csv(sep=chr(9),index=False))
+          print("CIRCULAR_SHIFT_NULL_SUMMARY_TSV_END")
           PY
       - name: Upload auditable circular-shift results (no raw EEG or trial-level EEG)
         uses: actions/upload-artifact@v4
