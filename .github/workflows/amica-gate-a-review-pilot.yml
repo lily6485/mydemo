@@ -218,15 +218,18 @@ jobs:
           PARTICIPANT_ID: ${{ steps.plan.outputs.participant_id }}
           RESULT_BRANCH: ${{ steps.plan.outputs.result_branch }}
           CHECKPOINT_BRANCH: ${{ steps.plan.outputs.checkpoint_branch }}
+          RESULT_PATH: ${{ steps.plan.outputs.result_path }}
         shell: bash
         run: |
           set -euo pipefail
+          export GIT_ASKPASS="$RUNNER_TEMP/git-askpass.sh"
+          export GIT_TERMINAL_PROMPT=0
           ARCHIVE_BRANCH="results/technical-gate-a-review-$PARTICIPANT_ID-run-$GITHUB_RUN_ID"
           DEST="$PRIVATE_REPO/results/technical_gate_a/$PARTICIPANT_ID/run-$GITHUB_RUN_ID"
           mkdir -p "$DEST"
           cp "$OUT_DIR/technical_gate_a_validation.json" "$DEST/"
           cp "$OUT_DIR/amica_stage_summary_gate_a_validated.json" "$DEST/"
-          cp "$RESULT_WORKTREE/results/preprocessing/amica-full-recording/$PARTICIPANT_ID/run-51788166088/amica_stage_summary.json" "$DEST/amica_stage_summary_original.json"
+          cp "$RESULT_WORKTREE/$RESULT_PATH/amica_stage_summary.json" "$DEST/amica_stage_summary_original.json"
           cp "$PREP_DIR/amica_preprocessing_metadata.json" "$DEST/"
           cp -a "$OUT_DIR/component-review" "$DEST/"
           cat > "$DEST/README.md" <<EOF
@@ -255,14 +258,17 @@ jobs:
       - name: Remove raw EEG, prepared FDT and private clones
         if: always()
         run: |
-          set +e
+          set -euo pipefail
           if [[ -d "$DATASET_ROOT" ]]; then
-            datalad -C "$DATASET_ROOT" drop --what all --reckless availability >/dev/null 2>&1
-            chmod -R u+rwX "$DATASET_ROOT" 2>/dev/null
+            datalad -C "$DATASET_ROOT" drop --what all --reckless availability >/dev/null 2>&1 || true
           fi
-          chmod -R u+rwX "$PREP_DIR" "$PRIVATE_REPO" "$RESULT_WORKTREE" "$CHECKPOINT_WORKTREE" "$UPSTREAM_ROOT" "$OUT_DIR" 2>/dev/null
+          chmod -R u+rwX "$DATASET_ROOT" "$PREP_DIR" "$PRIVATE_REPO" "$RESULT_WORKTREE" "$CHECKPOINT_WORKTREE" "$UPSTREAM_ROOT" "$OUT_DIR" 2>/dev/null || true
           rm -rf "$DATASET_ROOT" "$PREP_DIR" "$PRIVATE_REPO" "$RESULT_WORKTREE" "$CHECKPOINT_WORKTREE" "$UPSTREAM_ROOT" "$OUT_DIR" "$RUNNER_TEMP/git-askpass.sh" "$RUNNER_TEMP/prepare.log" "$RUNNER_TEMP/review-packet.log"
           test ! -e "$DATASET_ROOT"
           test ! -e "$PREP_DIR"
           test ! -e "$PRIVATE_REPO"
+          test ! -e "$RESULT_WORKTREE"
+          test ! -e "$CHECKPOINT_WORKTREE"
+          test ! -e "$UPSTREAM_ROOT"
+          test ! -e "$OUT_DIR"
           echo "TEMPORARY_RAW_AND_PRIVATE_DATA_REMOVED=true"
