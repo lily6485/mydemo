@@ -100,6 +100,7 @@ jobs:
             datalad -C "$DATASET_ROOT" get "$set_file" "$channels" "$metadata"
             test -s "$DATASET_ROOT/$set_file"
             out="$QC_ROOT/$participant"
+            mkdir -p "$out"
             cogsci16 audit-raw-eeg \
               --raw-set "$DATASET_ROOT/$set_file" \
               --channels "$DATASET_ROOT/$channels" \
@@ -137,7 +138,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/private-cogsci16/$dest"
           cp -R "$QC_ROOT/." "$RUNNER_TEMP/private-cogsci16/$dest/"
           python - "$RUNNER_TEMP/private-cogsci16/$dest/provenance.json" <<'PY'
-          import json, os, pathlib, sys
+          import json, os, pathlib, subprocess, sys
           d={
             "execution_repository":"lily6485/mydemo",
             "execution_branch":os.environ["GITHUB_REF_NAME"],
@@ -146,7 +147,7 @@ jobs:
             "private_analysis_repository":"lily6485/CogSci-16",
             "dataset":"OpenNeuro ds003838",
             "dataset_git_commit":"2b2929557878cbd1278c7ef5281f6f875b74152a",
-            "analysis_code_commit":"main-at-workflow-checkout",
+            "analysis_code_commit":subprocess.check_output(["git","-C","cogsci16","rev-parse","HEAD"],text=True).strip(),
             "analysis_stage":"descriptive_continuous_raw_eeg_qc",
             "raw_eeg_transferred":False,
             "prepared_fdt_transferred":False,
