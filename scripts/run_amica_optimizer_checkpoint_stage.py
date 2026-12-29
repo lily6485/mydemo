@@ -489,6 +489,77 @@ def build_input_param(
     return "\n".join(rows) + "\n"
 
 
+def parse_last_iteration_record(log_text: str) -> dict[str, float | int]:
+    pattern = re.compile(
+        r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+"
+        r"LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)"
+    )
+    matches = [pattern.match(line) for line in log_text.splitlines()]
+    matches = [match for match in matches if match]
+    if not matches:
+        raise ValueError("AMICA log has no final iteration line with LL and nd")
+    match = matches[-1]
+    return {
+        "iteration": int(match.group(1)),
+        "learning_rate": float(match.group(2)),
+        "log_likelihood": float(match.group(3)),
+        "nd_update_norm": float(match.group(4)),
+    }
+
+
+def reconcile_legacy_terminal_iteration(
+    state_path: Path,
+    saved_state: dict[str, str],
+    completed: int,
+    patch_profile: str,
+    converged: bool,
+    stop_reason: str,
+    last_iteration: dict[str, float | int],
+    final_log_likelihood: float,
+) -> tuple[bool, int | None]:
+    """Align the legacy convergence-exit counter with the already evaluated LL.
+
+    The legacy checkpoint patch exits after evaluating LL(iter), but before the
+    normal update_params counter assignment. In that one exact case the saved
+    model is the model whose LL was evaluated; only completed_iter lags by one.
+    """
+    saved_completed = int(saved_state["completed_iter"])
+    if saved_completed == completed:
+        return False, None
+    legacy_convergence_exit = (
+        patch_profile == "legacy"
+        and converged
+        and stop_reason in {"likelihood_increment_threshold", "gradient_norm_threshold"}
+        and saved_completed == completed - 1
+        and int(last_iteration["iteration"]) == completed
+        and math.isclose(
+            float(last_iteration["log_likelihood"]),
+            final_log_likelihood,
+            rel_tol=1e-8,
+            abs_tol=1e-10,
+        )
+    )
+    if not legacy_convergence_exit:
+        raise ValueError(
+            "Optimizer checkpoint iteration does not match LL history "
+            f"(state={saved_completed}, LL={completed}, patch={patch_profile}, "
+            f"converged={converged}, stop_reason={stop_reason}, "
+            f"log_iteration={last_iteration['iteration']})"
+        )
+    text = state_path.read_text(encoding="ascii")
+    updated, count = re.subn(
+        r"(?m)^(\\s*completed_iter\\s+)\\d+(\\s*)$",
+        rf"\\g<1>{completed}\\g<2>",
+        text,
+        count=1,
+    )
+    if count != 1:
+        raise ValueError("Cannot safely reconcile legacy completed_iter field")
+    state_path.write_text(updated, encoding="ascii")
+    saved_state["completed_iter"] = str(completed)
+    return True, saved_completed
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     fdt, outdir = args.fdt.resolve(), args.output_dir.resolve()
     prep = json.loads(args.prep_json.read_text(encoding="utf-8"))
@@ -622,8 +693,25 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if not nonzero.size:
         raise ValueError("AMICA LL has no nonzero finite iterations")
     completed = int(nonzero[-1] + 1)
-    if int(saved_state["completed_iter"]) != completed or completed <= start_iter:
-        raise ValueError("Optimizer checkpoint iteration does not match the LL history")
+    if completed <= start_iter:
+        raise ValueError("AMICA LL history does not advance beyond the restored checkpoint")
+    last_iteration = parse_last_iteration_record(log_text)
+    if int(last_iteration["iteration"]) != completed:
+        raise ValueError(
+            f"Final AMICA log iteration {last_iteration['iteration']} differs from LL history {completed}"
+        )
+    final_log_likelihood = float(ll[nonzero[-1]])
+    if not math.isclose(
+        final_log_likelihood, float(last_iteration["log_likelihood"]),
+        rel_tol=1e-8, abs_tol=1e-10,
+    ):
+        raise ValueError("Final AMICA log likelihood differs from the LL file")
+    legacy_terminal_iteration_reconciled, state_iter_before_reconciliation = (
+        reconcile_legacy_terminal_iteration(
+            state_path, saved_state, completed, patch_profile, converged,
+            stop_reason, last_iteration, final_log_likelihood,
+        )
+    )
     if np.any(~np.isfinite(ll[:completed])) or np.any(ll[:completed] == 0.0):
         raise ValueError("AMICA LL prefix is non-finite or contains zero")
     if np.any(ll[completed:] != 0.0):
@@ -687,6 +775,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "optimizer_iteration_start": start_iter,
         "optimizer_iteration_end": completed,
         "optimizer_state_restored": state is not None,
+        "checkpoint_patch_profile": patch_profile,
+        "legacy_terminal_iteration_reconciled": legacy_terminal_iteration_reconciled,
+        "checkpoint_state_completed_iter_before_reconciliation": state_iter_before_reconciliation,
         "parameter_warm_start_only": False,
         "parameter_only_bootstrap": False,
         "fresh_initialization": previous is None,
