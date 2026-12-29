@@ -12,7 +12,7 @@ permissions:
 jobs:
   full-cohort:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 360
     defaults:
       run:
         working-directory: surprise_eeg/project
