@@ -256,10 +256,13 @@ def validate_upstream_reader_dimensions(run_dir: Path, summary: dict[str, Any]) 
         raise ValueError("comp_list is shorter than the pinned reader requests")
     # loadmodout15.m reads exactly num_models*nw int values and ignores any tail.
     comp = comp_all[:comp_count]
+    comp_trailing = comp_all[comp_count:]
     if comp.min() < 1 or comp.max() > n_components * num_models:
         raise ValueError("comp_list contains indices outside pinned reader bounds")
     if len(set(int(value) for value in comp)) != comp_count:
         raise ValueError("comp_list does not provide a unique component permutation")
+    if comp_trailing.size and np.any(comp_trailing != 0):
+        raise ValueError("comp_list contains nonzero trailing values ignored by the pinned reader")
 
     c_all = read_f64("c")
     c_count = n_components * num_models
@@ -312,7 +315,8 @@ def validate_upstream_reader_dimensions(run_dir: Path, summary: dict[str, Any]) 
         "mean_shape": [n_channels, 1],
         "comp_list_shape": [n_components, num_models],
         "comp_list_total_values": int(comp_all.size),
-        "comp_list_trailing_values_ignored_by_reader": int(comp_all.size - comp_count),
+        "comp_list_trailing_values_ignored_by_reader": int(comp_trailing.size),
+        "comp_list_trailing_values_all_zero": bool(comp_trailing.size == 0 or np.all(comp_trailing == 0)),
         "c_shape": [n_components, num_models],
         "c_trailing_values_ignored_by_reader": int(c_all.size - c_count),
         "S_trailing_values_ignored_by_reader": int(sphere_all.size - sphere_count),
