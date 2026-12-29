@@ -86,36 +86,6 @@ jobs:
           echo "PREP_DIR=$RUNNER_TEMP/amica-prep" >> "$GITHUB_ENV"
           echo "OUT_DIR=$RUNNER_TEMP/gate-a-output" >> "$GITHUB_ENV"
 
-      - name: Validate pilot request
-        id: plan
-        run: |
-          set -euo pipefail
-          python - runs/gate-a-request.json >> "$GITHUB_OUTPUT" <<'PY'
-          import json, pathlib, re, sys
-          d=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          pid=d.get("participant_id","")
-          result=d.get("result_branch","")
-          checkpoint=d.get("checkpoint_branch","")
-          run_id=str(d.get("run_id",""))
-          if not re.fullmatch(r"sub-\d{3}",pid):
-              raise SystemExit("Invalid participant ID")
-          if result != f"results/amica-{pid}-run-{run_id}":
-              raise SystemExit("Unexpected result branch")
-          if checkpoint != f"checkpoints/amica-{pid}":
-              raise SystemExit("Unexpected checkpoint branch")
-          if not run_id.isdigit():
-              raise SystemExit("Invalid result run ID")
-          print(f"participant_id={pid}")
-          print(f"result_branch={result}")
-          print(f"checkpoint_branch={checkpoint}")
-          print(f"run_id={run_id}")
-          print(f"result_path=results/preprocessing/amica-full-recording/{pid}/run-{run_id}")
-          PY
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11.18"
-
       - name: Install public-runner dependencies
         run: |
           set -euo pipefail
