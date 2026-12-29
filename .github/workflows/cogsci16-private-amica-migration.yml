@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - compute/cogsci16-blueprint-qc
-    paths:
-      - runs/cogsci16-private-migration-request-retry.json
 
 permissions:
   contents: read
@@ -16,6 +14,7 @@ concurrency:
 
 jobs:
   migrate:
+    if: contains(github.event.head_commit.message, 'MIGRATE_PRIVATE_AMICA_NOW')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
