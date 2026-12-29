@@ -1,6 +1,6 @@
 {
-  "batch": "sub033-provenance-fix-and-sub096-converged-stage4-gatea",
-  "attempt": 6,
+  "batch": "cogsci16-sub033-only-gatea-provenance-fix",
+  "attempt": 8,
   "participants": [
     {
       "participant_id": "sub-033",
@@ -8,13 +8,6 @@
       "checkpoint_branch": "checkpoints/sub033-amica-latest",
       "run_id": "51774567722",
       "result_path": "results/preprocessing/amica-full-recording/sub-033/run-51774567722"
-    },
-    {
-      "participant_id": "sub-096",
-      "result_branch": "results/amica-sub-096-run-52510927612",
-      "checkpoint_branch": "checkpoints/amica-sub-096",
-      "run_id": "52510927612",
-      "result_path": "results/preprocessing/amica-full-recording/sub-096/run-52510927612"
     }
   ]
 }
