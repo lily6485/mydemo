@@ -14,7 +14,7 @@ def make_raw(n_subjects=2):
     for s in range(n_subjects):
         subject = f"sub-{s+1:04d}"
         for block in range(1, 6):
-            for trial in range(1, 41):
+            for trial in range((block - 1) * 40 + 1, block * 40 + 1):
                 row = {
                     "subject": subject,
                     "candidate_block_index_from_digit1_runs": block,
@@ -35,7 +35,7 @@ def make_raw(n_subjects=2):
 def test_validate_requires_complete_original_five_by_forty_blocks():
     raw = make_raw()
     validate_complete_blocks(raw)
-    with pytest.raises(ValueError, match="trials 1..40"):
+    with pytest.raises(ValueError, match="40 consecutive original trials"):
         validate_complete_blocks(raw.drop(raw.index[0]))
 
 
