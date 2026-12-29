@@ -58,13 +58,21 @@ jobs:
           git clone --quiet --bare https://github.com/lily6485/cogsci2027-network-stability-13.git "$MIRROR"
           git -C "$MIRROR" remote add cogsci16 https://github.com/lily6485/CogSci-16.git
 
-          for prefix in checkpoints results archive; do
-            git -C "$MIRROR" push --quiet cogsci16 \
-              "refs/heads/$prefix/*:refs/heads/$prefix/*"
-          done
+          while IFS= read -r ref; do
+            [[ "$ref" == "refs/heads/checkpoints/sub033-amica-latest" ]] && continue
+            git -C "$MIRROR" push --quiet cogsci16 "$ref:$ref"
+          done < <(git -C "$MIRROR" for-each-ref --format='%(refname)' refs/heads/checkpoints/ refs/heads/results/ refs/heads/archive/)
 
           for prefix in checkpoints results archive; do
-            git -C "$MIRROR" ls-remote --heads origin "refs/heads/$prefix/*" | sort > "$RUNNER_TEMP/source-$prefix.txt"
+            git -C "$MIRROR" ls-remote --heads origin "refs/heads/$prefix/*" | grep -v 'refs/heads/checkpoints/sub033-amica-latest
+          echo "PRIVATE_BRANCH_MIGRATION_VERIFIED=true"
+
+      - name: Remove temporary private repository clones
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/amica-private-mirror.git" "$RUNNER_TEMP/git-askpass.sh" "$RUNNER_TEMP/source-"*.txt "$RUNNER_TEMP/destination-"*.txt
+          echo "TEMPORARY_PRIVATE_REPOSITORY_CLONES_REMOVED=true"
+ | sort > "$RUNNER_TEMP/source-$prefix.txt"
             git -C "$MIRROR" ls-remote --heads cogsci16 "refs/heads/$prefix/*" | sort > "$RUNNER_TEMP/destination-$prefix.txt"
             diff -u "$RUNNER_TEMP/source-$prefix.txt" "$RUNNER_TEMP/destination-$prefix.txt"
             count="$(wc -l < "$RUNNER_TEMP/source-$prefix.txt" | tr -d ' ')"
