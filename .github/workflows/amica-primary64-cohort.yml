@@ -322,14 +322,14 @@ jobs:
           )"
           if [[ "$converged" == "true" ]]; then
             mkdir -p "$RUN_DIR/component-review"
-            if python scripts/build_amica_component_review_bundle.py \\
-              --participant-id "$PARTICIPANT_ID" \\
-              --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \\
-              --channels-tsv "$DATASET_ROOT/$PARTICIPANT_ID/eeg/${PARTICIPANT_ID}_task-memory_channels.tsv" \\
-              --set-file "$DATASET_ROOT/$PARTICIPANT_ID/eeg/${PARTICIPANT_ID}_task-memory_eeg.set" \\
-              --amica-dir "$RUN_DIR/stage" \\
-              --summary-json "$RUN_DIR/stage/amica_stage_summary.json" \\
-              --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \\
+            if python scripts/build_amica_component_review_bundle.py \
+              --participant-id "$PARTICIPANT_ID" \
+              --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+              --channels-tsv "$DATASET_ROOT/$PARTICIPANT_ID/eeg/${PARTICIPANT_ID}_task-memory_channels.tsv" \
+              --set-file "$DATASET_ROOT/$PARTICIPANT_ID/eeg/${PARTICIPANT_ID}_task-memory_eeg.set" \
+              --amica-dir "$RUN_DIR/stage" \
+              --summary-json "$RUN_DIR/stage/amica_stage_summary.json" \
+              --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
               --output-dir "$RUN_DIR/component-review"; then
               echo "COMPONENT_REVIEW_PACKET_GENERATED=true"
             else
