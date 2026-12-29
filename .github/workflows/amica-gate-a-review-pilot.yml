@@ -81,6 +81,8 @@ jobs:
           PARTICIPANT_ID: ${{ steps.plan.outputs.participant_id }}
         run: |
           set -euo pipefail
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           datalad clone https://github.com/OpenNeuroDatasets/ds003838.git "$DATASET_ROOT"
           git -C "$DATASET_ROOT" checkout --detach "$DATASET_COMMIT"
           test "$(git -C "$DATASET_ROOT" describe --tags --exact-match)" = "1.0.6"
