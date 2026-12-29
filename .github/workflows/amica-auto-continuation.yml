@@ -48,7 +48,7 @@ jobs:
 
           owner = "lily6485"
           public_repo = "mydemo"
-          private_repo = "cogsci2027-network-stability-13"
+          private_repo = "CogSci-16"
           dataset_commit = os.environ["DATASET_COMMIT"]
           amica_commit = os.environ["AMICA_COMMIT"]
           cap = int(os.environ["GLOBAL_ITERATION_CAP"])
@@ -66,11 +66,22 @@ jobs:
               checkpoint_branch = lambda pid: "checkpoints/sub033-amica-latest"
           elif workflow_name == "Primary 64 full-recording AMICA cohort (public runners)":
               roster = json.loads(Path("configs/primary_amica_cohort.json").read_text())
-              participants = [p for p in roster["primary_participants"] if p != "sub-033"]
+              request = json.loads(Path("runs/cohort-amica-request.json").read_text())
+              excluded = set(request.get("excluded_participants", []))
+              unknown = excluded - set(roster["primary_participants"])
+              if unknown:
+                  raise SystemExit(f"Request excludes non-primary participants: {sorted(unknown)}")
+              participants = [
+                  p for p in roster["primary_participants"]
+                  if p != "sub-033" and p not in excluded
+              ]
               workflow_file = "amica-primary64-cohort.yml"
               checkpoint_branch = lambda pid: f"checkpoints/amica-{pid}"
-              if len(participants) != 63 or "sub-094" in participants:
-                  raise SystemExit("Primary-64 continuation roster is not the frozen 63-job request.")
+              if "sub-094" in participants:
+                  raise SystemExit("Sensitivity-only sub-094 must not enter primary AMICA continuation.")
+              if not participants:
+                  print("NO_SELECTED_PRIMARY_PARTICIPANTS_REMAIN_UNCONVERGED=true")
+                  sys.exit(0)
           else:
               raise SystemExit(f"Unexpected workflow completion: {workflow_name}")
 
