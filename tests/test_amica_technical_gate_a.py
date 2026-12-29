@@ -83,9 +83,9 @@ def test_microvolt_unit_normalization():
 def test_legacy_convergence_exit_reconciles_only_one_iteration_counter(tmp_path):
     state_path = tmp_path / "checkpoint_state.txt"
     state_path.write_text(
-        "completed_iter         9\\n"
-        "numeigs           2\\n"
-        "sldet -1.0\\n",
+        "completed_iter         9\n"
+        "numeigs           2\n"
+        "sldet -1.0\n",
         encoding="ascii",
     )
     saved_state = {"completed_iter": "9", "numeigs": "2"}
@@ -107,7 +107,7 @@ def test_legacy_convergence_exit_reconciles_only_one_iteration_counter(tmp_path)
 
 def test_checkpoint_iteration_reconciliation_rejects_nonlegacy_or_nonconverged(tmp_path):
     state_path = tmp_path / "checkpoint_state.txt"
-    state_path.write_text("completed_iter 9\\n", encoding="ascii")
+    state_path.write_text("completed_iter 9\n", encoding="ascii")
     saved_state = {"completed_iter": "9"}
     last_iteration = {
         "iteration": 10,
