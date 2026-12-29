@@ -36,7 +36,7 @@ def test_pinned_reader_dimensions_use_actual_w_and_full_data_space(tmp_path):
     np.array([[1.0, 0.1], [0.2, 1.0]], dtype="<f8").ravel(order="F").tofile(tmp_path / "W")
     np.array([0.1, 0.2, 0.3], dtype="<f8").tofile(tmp_path / "mean")
     np.eye(n_channels, dtype="<f8").ravel(order="F").tofile(tmp_path / "S")
-    np.array([1, 2, 99], dtype="<i4").tofile(tmp_path / "comp_list")
+    np.array([1, 2, 0], dtype="<i4").tofile(tmp_path / "comp_list")
     np.array([1.0, 2.0, 99.0], dtype="<f8").tofile(tmp_path / "c")
     for name in ("alpha", "mu", "sbeta", "rho"):
         np.arange(1, n_mix * n_components + 1, dtype="<f8").tofile(tmp_path / name)
@@ -55,6 +55,7 @@ def test_pinned_reader_dimensions_use_actual_w_and_full_data_space(tmp_path):
     assert result["derived_data_space_mixing_shape"] == [3, 2]
     assert result["comp_list_total_values"] == 3
     assert result["comp_list_trailing_values_ignored_by_reader"] == 1
+    assert result["comp_list_trailing_values_all_zero"] is True
     assert result["c_trailing_values_ignored_by_reader"] == 1
 
 
