@@ -73,9 +73,9 @@ def validate_complete_blocks(raw: pd.DataFrame) -> None:
         ["subject", "candidate_block_index_from_digit1_runs"], sort=False
     ):
         trials = sorted(g["candidate_task_trial_index"].tolist())
-        if len(g) != 40 or trials != list(range(1, 41)):
+        if len(g) != 40 or len(set(trials)) != 40 or not np.all(np.diff(trials) == 1):
             raise ValueError(
-                f"{subject} block {block} is not exactly trials 1..40: "
+                f"{subject} block {block} is not exactly 40 consecutive original trials: "
                 f"n={len(g)}, trials={trials}"
             )
         if g["subject"].nunique() != 1:
@@ -90,7 +90,12 @@ def validate_complete_blocks(raw: pd.DataFrame) -> None:
         "candidate_block_index_from_digit1_runs"
     ].nunique()
     rows_per_subject = d.groupby("subject").size()
-    if not blocks_per_subject.eq(5).all() or not rows_per_subject.eq(200).all():
+    block_labels = d.groupby("subject")[
+        "candidate_block_index_from_digit1_runs"
+    ].apply(lambda x: set(x.astype(int)))
+    if (not blocks_per_subject.eq(5).all()
+            or not rows_per_subject.eq(200).all()
+            or not block_labels.map(lambda x: x == {1, 2, 3, 4, 5}).all()):
         raise ValueError(
             "Each included subject must retain all five original 40-trial "
             "blocks (200 rows); do not pre-filter exclusions or incomplete trials"
