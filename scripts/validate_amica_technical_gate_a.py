@@ -350,6 +350,12 @@ def validate(
 
     if runtime.get("upstream_amica_commit") != AMICA_COMMIT:
         raise ValueError("Runtime manifest AMICA source commit mismatch")
+    reader_commit = subprocess.run(
+        ["git", "-C", str(upstream_reader.parent), "rev-parse", "HEAD"],
+        check=True, capture_output=True, text=True
+    ).stdout.strip()
+    if reader_commit != AMICA_COMMIT:
+        raise ValueError("Pinned upstream reader checkout commit mismatch")
     if runtime.get("optimizer_checkpoint_mode") != "exact_state_v1":
         raise ValueError("Runtime manifest checkpoint mode mismatch")
     if runtime.get("model_or_estimator_changed") is not False:
@@ -362,8 +368,6 @@ def validate(
         raise ValueError("Patched AMICA source hashes differ between runtime manifest and summary")
     if not re.fullmatch(r"[0-9a-f]{64}", str(runtime.get("binary_sha256", ""))):
         raise ValueError("AMICA binary SHA-256 is missing or malformed")
-    if sha256_file(upstream_reader) == "":
-        raise ValueError("Could not hash pinned upstream AMICA reader")
 
     echoes = parse_numeric_echoes(log_text)
     parameter_echoes = check_parameter_echoes(param, echoes)
@@ -398,8 +402,6 @@ def validate(
         raise ValueError("Final reported AMICA nd/update norm is invalid")
 
     matrix_info = validate_upstream_reader_dimensions(run_dir, summary)
-    if sha256_file(upstream_reader) != sha256_file(upstream_reader):
-        raise ValueError("Pinned upstream reader hash is unstable")
 
     checkpoint_summary = json.loads((checkpoint_dir / "amica_stage_summary.json").read_text())
     for key in ("participant_id", "dataset_git_commit", "upstream_amica_commit",
