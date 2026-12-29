@@ -1,0 +1,33 @@
+{
+  "batch": "pilot-4",
+  "participants": [
+    {
+      "participant_id": "sub-034",
+      "result_branch": "results/amica-sub-034-run-51788166088",
+      "checkpoint_branch": "checkpoints/amica-sub-034",
+      "run_id": "51788166088",
+      "result_path": "results/preprocessing/amica-full-recording/sub-034/run-51788166088"
+    },
+    {
+      "participant_id": "sub-035",
+      "result_branch": "results/amica-sub-035-run-51788166088",
+      "checkpoint_branch": "checkpoints/amica-sub-035",
+      "run_id": "51788166088",
+      "result_path": "results/preprocessing/amica-full-recording/sub-035/run-51788166088"
+    },
+    {
+      "participant_id": "sub-036",
+      "result_branch": "results/amica-sub-036-run-51788166088",
+      "checkpoint_branch": "checkpoints/amica-sub-036",
+      "run_id": "51788166088",
+      "result_path": "results/preprocessing/amica-full-recording/sub-036/run-51788166088"
+    },
+    {
+      "participant_id": "sub-038",
+      "result_branch": "results/amica-sub-038-run-51788166088",
+      "checkpoint_branch": "checkpoints/amica-sub-038",
+      "run_id": "51788166088",
+      "result_path": "results/preprocessing/amica-full-recording/sub-038/run-51788166088"
+    }
+  ]
+}
