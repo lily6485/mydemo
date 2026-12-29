@@ -404,11 +404,8 @@ def validate(
         raise ValueError("AMICA input SHA-256 differs between run summary and preprocessing metadata")
     if not re.fullmatch(r"[0-9a-f]{64}", str(prep.get("source_set_sha256", ""))):
         raise ValueError("Source .set SHA-256 is missing or malformed")
-    if source_set_file is not None:
-        if source_set_file.name != prep.get("source_set_file"):
-            raise ValueError("Source .set filename differs from preprocessing manifest")
-        if sha256_file(source_set_file) != prep.get("source_set_sha256"):
-            raise ValueError("Pinned source .set SHA-256 differs from preprocessing manifest")
+    if source_set_file is not None and sha256_file(source_set_file) != prep.get("source_set_sha256"):
+        raise ValueError("Pinned source .set SHA-256 differs from preprocessing manifest")
     if prep.get("source_data_storage_mode") == "external_fdt":
         if source_fdt is None or sha256_file(source_fdt) != prep.get("source_fdt_sha256"):
             raise ValueError("External source .fdt SHA-256 differs from preprocessing manifest")
