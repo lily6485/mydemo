@@ -68,7 +68,7 @@ jobs:
             git -C "$MIRROR" ls-remote --heads cogsci16 "refs/heads/$prefix/*" | sort > "$RUNNER_TEMP/destination-$prefix.txt"
             diff -u "$RUNNER_TEMP/source-$prefix.txt" "$RUNNER_TEMP/destination-$prefix.txt"
             count="$(wc -l < "$RUNNER_TEMP/source-$prefix.txt" | tr -d ' ')"
-            echo "MIGRATED_\${prefix^^}_REFS=$count"
+            echo "MIGRATED_PREFIX=$prefix REFS=$count"
           done
           echo "PRIVATE_BRANCH_MIGRATION_VERIFIED=true"
 
