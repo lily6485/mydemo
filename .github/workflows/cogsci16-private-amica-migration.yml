@@ -3,7 +3,7 @@ name: Migrate private AMICA checkpoints and result branches into CogSci-16
 on:
   push:
     branches:
-      - compute/cogsci16-blueprint-qc
+      - main
     paths:
       - runs/cogsci16-private-migration-request.json
 
