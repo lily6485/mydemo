@@ -61,6 +61,22 @@ def test_pinned_reader_dimensions_use_actual_w_and_full_data_space(tmp_path):
     assert result["c_trailing_values_ignored_by_reader"] == 1
 
 
+def test_resumed_stage_segment_end_is_cumulative_iteration_cap():
+    assert gate.expected_segment_end_iteration({
+        "optimizer_iteration_start": 800,
+        "max_iter_per_stage": 400,
+    }) == 1200
+    assert gate.expected_segment_end_iteration({
+        "optimizer_iteration_start": 0,
+        "max_iter_per_stage": 400,
+    }) == 400
+    with pytest.raises(ValueError):
+        gate.expected_segment_end_iteration({
+            "optimizer_iteration_start": -1,
+            "max_iter_per_stage": 400,
+        })
+
+
 def test_bids_source_path_preserves_git_annex_symlink_basename(tmp_path):
     annex_object = tmp_path / "annex-object"
     annex_object.write_bytes(b"fixture")
