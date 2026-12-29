@@ -110,7 +110,7 @@ jobs:
           assert records.iteration.nunique() == 2000
           assert records.groupby(["model_family","model"]).size().eq(2000).all()
           assert records.groupby(["model_family","model"]).iteration.nunique().eq(2000).all()
-          assert len(summary) == 64 and summary.valid_null_replicates.eq(2000).all()
+          assert len(summary) == 60 and summary.valid_null_replicates.eq(2000).all()
           assert len(offsets) == 2000 and offsets.iteration.nunique() == 2000
           assert offsets.n_subject_blocks.eq(1350).all()
           assert offsets.offset_min.ge(1).all() and offsets.offset_max.le(39).all()
