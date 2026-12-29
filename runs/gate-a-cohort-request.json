@@ -1,20 +1,13 @@
 {
-  "batch": "recheck-resumed-stage-iteration-bound-for-nonconverged-subjects",
+  "batch": "special-case-sub-033-existing-fullrecording-amica-result",
+  "attempt": 4,
   "participants": [
     {
-      "participant_id": "sub-079",
-      "result_branch": "results/amica-sub-079-run-51966830582",
-      "checkpoint_branch": "checkpoints/amica-sub-079",
-      "run_id": "51966830582",
-      "result_path": "results/preprocessing/amica-full-recording/sub-079/run-51966830582"
-    },
-    {
-      "participant_id": "sub-096",
-      "result_branch": "results/amica-sub-096-run-51966830582",
-      "checkpoint_branch": "checkpoints/amica-sub-096",
-      "run_id": "51966830582",
-      "result_path": "results/preprocessing/amica-full-recording/sub-096/run-51966830582"
+      "participant_id": "sub-033",
+      "result_branch": "results/sub033-fullrecording-amica-51774567722",
+      "checkpoint_branch": "checkpoints/sub033-amica-latest",
+      "run_id": "51774567722",
+      "result_path": "results/preprocessing/amica-full-recording/sub-033/run-51774567722"
     }
-  ],
-  "attempt": 3
+  ]
 }
