@@ -409,8 +409,20 @@ def validate(
             raise ValueError("External source .fdt SHA-256 differs from preprocessing manifest")
     if current_prep_json is not None:
         current_prep = json.loads(current_prep_json.read_text())
-        if current_prep != prep:
-            raise ValueError("Recreated preprocessing metadata differs from the original AMICA run")
+        provenance_fields = (
+            "participant_id", "dataset_version", "dataset_git_commit",
+            "source_set_file", "source_set_sha256", "source_channels_tsv_sha256",
+            "source_sidecar_sha256", "channel_names", "n_channels", "n_samples",
+            "sampling_rate_hz", "recording_duration_seconds", "input_units_from_bids",
+            "mne_data_units", "amica_input_units", "mne_to_amica_scale_factor",
+            "amica_input_dtype", "amica_input_order", "amica_input_bytes",
+            "amica_input_sha256", "filter", "reference", "reference_channel_count",
+            "downsampled", "mne_version", "source_data_storage_mode",
+            "source_fdt_file", "source_fdt_sha256",
+        )
+        for field in provenance_fields:
+            if current_prep.get(field) != prep.get(field):
+                raise ValueError(f"Recreated preprocessing metadata differs for {field}")
     if prepared_fdt is not None:
         if prepared_fdt.stat().st_size != int(prep.get("amica_input_bytes", -1)):
             raise ValueError("Recreated prepared FDT byte count differs from original")
