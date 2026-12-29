@@ -39,8 +39,8 @@ jobs:
 
       - name: Copy allowlisted private refs without exposing their contents
         env:
-          PRIVATE_REPO_TOKEN: \${{ secrets.PRIVATE_REPO_TOKEN }}
-          MIRROR: \${{ runner.temp }}/amica-private-mirror.git
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          MIRROR: ${{ runner.temp }}/amica-private-mirror.git
         shell: bash
         run: |
           set -euo pipefail
