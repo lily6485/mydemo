@@ -129,7 +129,7 @@ jobs:
       - name: Checkout private results destination (archive only)
         uses: actions/checkout@v4
         with:
-          repository: lily6485/cogsci2027-network-stability-13
+          repository: lily6485/CogSci-16
           ref: main
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           path: private-results
@@ -137,7 +137,7 @@ jobs:
       - name: Checkout private checkpoint repository
         uses: actions/checkout@v4
         with:
-          repository: lily6485/cogsci2027-network-stability-13
+          repository: lily6485/CogSci-16
           ref: main
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           path: previous-checkpoint
