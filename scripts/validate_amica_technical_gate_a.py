@@ -326,6 +326,24 @@ def validate_upstream_reader_dimensions(run_dir: Path, summary: dict[str, Any]) 
     }
 
 
+def equivalent_filter_metadata(left: Any, right: Any) -> bool:
+    """Compare frozen filter settings while accepting the documented legacy label."""
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        return False
+    allowed_implementations = {
+        "MNE Raw.filter",
+        "MNE Raw.filter (same call as project eeg.load_raw_eeg)",
+    }
+    if left.get("implementation") not in allowed_implementations:
+        return False
+    if right.get("implementation") not in allowed_implementations:
+        return False
+    return all(
+        left.get(key) == right.get(key)
+        for key in ("l_freq_hz", "h_freq_hz", "mne_defaults")
+    )
+
+
 def expected_segment_end_iteration(summary: dict[str, Any]) -> int:
     """Return the cumulative AMICA segment end from its start and stage cap."""
     start = int(summary.get("optimizer_iteration_start", -1))
@@ -437,7 +455,11 @@ def validate(
             "source_fdt_sha256",
         )
         for field in provenance_fields:
-            if current_prep.get(field) != prep.get(field):
+            if field == "filter":
+                matches = equivalent_filter_metadata(current_prep.get(field), prep.get(field))
+            else:
+                matches = current_prep.get(field) == prep.get(field)
+            if not matches:
                 raise ValueError(f"Recreated preprocessing metadata differs for {field}")
     if prepared_fdt is not None:
         if prepared_fdt.stat().st_size != int(prep.get("amica_input_bytes", -1)):
