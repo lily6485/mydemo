@@ -76,7 +76,7 @@ jobs:
           set -euo pipefail
           test -n "$GH_TOKEN"
           git clone --quiet --single-branch --branch archive/public-runner-primary64-2026-12-24 \
-            "https://x-access-token:$GH_TOKEN@github.com/lily6485/cogsci2027-network-stability-13.git" \
+            "https://x-access-token:$GH_TOKEN@github.com/lily6485/CogSci-16.git" \
             "$RUNNER_TEMP/private-archive"
           dest="archive/public-runner-primary64/validation/checkpoint-equivalence/run-$GITHUB_RUN_ID"
           mkdir -p "$RUNNER_TEMP/private-archive/$dest"
