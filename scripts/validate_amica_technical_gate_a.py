@@ -13,6 +13,7 @@ import json
 import math
 from pathlib import Path
 import re
+import subprocess
 from typing import Any
 
 import numpy as np
@@ -184,29 +185,33 @@ def validate_upstream_reader_dimensions(run_dir: Path, summary: dict[str, Any]) 
     comp_path = run_dir / "comp_list"
     if not comp_path.is_file():
         raise ValueError("Missing AMICA output comp_list")
-    comp = np.fromfile(comp_path, dtype="<i4")
-    if comp.size != n_components * num_models:
-        raise ValueError("comp_list dimensions disagree with W and model count")
+    comp_all = np.fromfile(comp_path, dtype="<i4")
+    comp_count = n_components * num_models
+    if comp_all.size < comp_count:
+        raise ValueError("comp_list is shorter than the pinned reader requests")
+    # loadmodout15.m reads exactly num_models*nw int values and ignores any tail.
+    comp = comp_all[:comp_count]
     if comp.min() < 1 or comp.max() > n_components * num_models:
         raise ValueError("comp_list contains indices outside pinned reader bounds")
 
-    c = read_f64("c")
-    if c.size != n_components * num_models:
-        raise ValueError("c dimensions disagree with W and model count")
+    c_all = read_f64("c")
+    c_count = n_components * num_models
+    if c_all.size < c_count:
+        raise ValueError("c is shorter than the pinned reader requests")
+    c = c_all[:c_count]
 
-    mix_arrays: dict[str, np.ndarray] = {}
-    n_mix = None
-    for name in ("alpha", "mu", "sbeta", "rho"):
-        arr = read_f64(name)
-        denominator = n_components * num_models
-        if arr.size % denominator:
-            raise ValueError(f"{name} cannot be reshaped by pinned reader semantics")
-        count = arr.size // denominator
-        if n_mix is None:
-            n_mix = count
-        elif count != n_mix:
-            raise ValueError("alpha/mu/sbeta/rho mixture dimensions disagree")
-        mix_arrays[name] = arr
+    alpha = read_f64("alpha")
+    denominator = n_components * num_models
+    if alpha.size % denominator:
+        raise ValueError("alpha cannot be reshaped by pinned reader semantics")
+    n_mix = alpha.size // denominator
+    mix_arrays: dict[str, np.ndarray] = {"alpha": alpha}
+    for name in ("mu", "sbeta", "rho"):
+        all_values = read_f64(name)
+        required = n_mix * denominator
+        if all_values.size < required:
+            raise ValueError(f"{name} is shorter than the pinned reader requests")
+        mix_arrays[name] = all_values[:required]
     if n_mix != int(summary["num_mix_comps"]):
         raise ValueError("Actual mixture dimension disagrees with summary")
 
