@@ -1,0 +1,336 @@
+name: AMICA technical Gate A cohort and human review packets
+
+on:
+  push:
+    branches:
+      - amica/sub033-iterative-convergence
+    paths:
+      - runs/gate-a-cohort-request.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amica-gate-a-cohort
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      has_work: ${{ steps.plan.outputs.has_work }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate cohort request and build matrix
+        id: plan
+        run: |
+          set -euo pipefail
+          python - runs/gate-a-cohort-request.json >> "$GITHUB_OUTPUT" <<'PY'
+          import json, pathlib, re, sys
+          data=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          participants=data.get("participants")
+          if not isinstance(participants,list) or len(participants)>64:
+              raise SystemExit("Request must contain 1–64 participant entries")
+          seen=set()
+          for item in participants:
+              pid=item.get("participant_id","")
+              run_id=str(item.get("run_id",""))
+              if not re.fullmatch(r"sub-\d{3}",pid) or pid=="sub-094":
+                  raise SystemExit(f"Participant is outside the primary roster: {pid}")
+              if pid in seen:
+                  raise SystemExit(f"Duplicate participant: {pid}")
+              seen.add(pid)
+              if not run_id.isdigit():
+                  raise SystemExit(f"Invalid source AMICA run ID for {pid}")
+              if item.get("result_path") != f"results/preprocessing/amica-full-recording/{pid}/run-{run_id}":
+                  raise SystemExit(f"Unexpected result path for {pid}")
+              if pid=="sub-033":
+                  expected_result=f"results/sub033-fullrecording-amica-{run_id}"
+                  expected_checkpoint="checkpoints/sub033-amica-latest"
+              else:
+                  expected_result=f"results/amica-{pid}-run-{run_id}"
+                  expected_checkpoint=f"checkpoints/amica-{pid}"
+              if item.get("result_branch") != expected_result or item.get("checkpoint_branch") != expected_checkpoint:
+                  raise SystemExit(f"Result/checkpoint branch mismatch for {pid}")
+          print("matrix="+json.dumps(participants,separators=(",",":")))
+          print("has_work="+("true" if participants else "false"))
+          print("requested_participants="+str(len(participants)))
+          PY
+
+  gate-a:
+    name: Gate A - ${{ matrix.participant_id }}
+    needs: plan
+    if: needs.plan.outputs.has_work == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
+      AMICA_COMMIT: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set runner-local paths
+        run: |
+          echo "DATASET_ROOT=$RUNNER_TEMP/ds003838" >> "$GITHUB_ENV"
+          echo "PRIVATE_REPO=$RUNNER_TEMP/CogSci-16" >> "$GITHUB_ENV"
+          echo "RESULT_WORKTREE=$RUNNER_TEMP/amica-result-worktree" >> "$GITHUB_ENV"
+          echo "CHECKPOINT_WORKTREE=$RUNNER_TEMP/amica-checkpoint-worktree" >> "$GITHUB_ENV"
+          echo "UPSTREAM_ROOT=$RUNNER_TEMP/amica-upstream" >> "$GITHUB_ENV"
+          echo "PREP_DIR=$RUNNER_TEMP/amica-prep" >> "$GITHUB_ENV"
+          echo "OUT_DIR=$RUNNER_TEMP/gate-a-output" >> "$GITHUB_ENV"
+
+      - name: Validate pilot request
+        id: plan
+        run: |
+          set -euo pipefail
+          python - runs/gate-a-request.json >> "$GITHUB_OUTPUT" <<'PY'
+          import json, pathlib, re, sys
+          d=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          pid=d.get("participant_id","")
+          result=d.get("result_branch","")
+          checkpoint=d.get("checkpoint_branch","")
+          run_id=str(d.get("run_id",""))
+          if not re.fullmatch(r"sub-\d{3}",pid):
+              raise SystemExit("Invalid participant ID")
+          if result != f"results/amica-{pid}-run-{run_id}":
+              raise SystemExit("Unexpected result branch")
+          if checkpoint != f"checkpoints/amica-{pid}":
+              raise SystemExit("Unexpected checkpoint branch")
+          if not run_id.isdigit():
+              raise SystemExit("Invalid result run ID")
+          print(f"participant_id={pid}")
+          print(f"result_branch={result}")
+          print(f"checkpoint_branch={checkpoint}")
+          print(f"run_id={run_id}")
+          print(f"result_path=results/preprocessing/amica-full-recording/{pid}/run-{run_id}")
+          PY
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Install public-runner dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y git-annex
+          python -m pip install --upgrade pip
+          python -m pip install numpy==2.4.6 scipy==1.17.1 mne==1.13.2 pymatreader==1.3.2 matplotlib==3.10.8 pytest==8.4.2 datalad
+
+      - name: Run Gate A validator unit tests
+        run: python -m pytest -q tests/test_amica_technical_gate_a.py
+
+      - name: Clone pinned OpenNeuro snapshot and retrieve only participant inputs
+        env:
+          PARTICIPANT_ID: ${{ matrix.participant_id }}
+        run: |
+          set -euo pipefail
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          datalad clone https://github.com/OpenNeuroDatasets/ds003838.git "$DATASET_ROOT"
+          git -C "$DATASET_ROOT" checkout --detach "$DATASET_COMMIT"
+          test "$(git -C "$DATASET_ROOT" describe --tags --exact-match)" = "1.0.6"
+          SUBJECT_EEG="$DATASET_ROOT/$PARTICIPANT_ID/eeg"
+          SET_FILE="$SUBJECT_EEG/$PARTICIPANT_ID"_task-memory_eeg.set
+          CHANNELS_TSV="$SUBJECT_EEG/$PARTICIPANT_ID"_task-memory_channels.tsv
+          SIDECAR_JSON="$SUBJECT_EEG/$PARTICIPANT_ID"_task-memory_eeg.json
+          datalad -C "$DATASET_ROOT" get "$SET_FILE" "$CHANNELS_TSV" "$SIDECAR_JSON"
+          test -s "$SET_FILE"
+          test -s "$CHANNELS_TSV"
+          test -s "$SIDECAR_JSON"
+          echo "PINNED_DATASET_INPUTS_READY=true"
+
+      - name: Clone private result and checkpoint refs
+        env:
+          RESULT_BRANCH: ${{ matrix.result_branch }}
+          CHECKPOINT_BRANCH: ${{ matrix.checkpoint_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PRIVATE_REPO_TOKEN"
+          cat > "$RUNNER_TEMP/git-askpass.sh" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' "x-access-token" ;;
+            *Password*) printf '%s\n' "$PRIVATE_REPO_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          SH
+          chmod 700 "$RUNNER_TEMP/git-askpass.sh"
+          export GIT_ASKPASS="$RUNNER_TEMP/git-askpass.sh"
+          export GIT_TERMINAL_PROMPT=0
+          git clone --quiet https://github.com/lily6485/CogSci-16.git "$PRIVATE_REPO"
+          git -C "$PRIVATE_REPO" fetch --quiet origin "refs/heads/$RESULT_BRANCH:refs/remotes/origin/$RESULT_BRANCH"
+          git -C "$PRIVATE_REPO" fetch --quiet origin "refs/heads/$CHECKPOINT_BRANCH:refs/remotes/origin/$CHECKPOINT_BRANCH"
+          git -C "$PRIVATE_REPO" worktree add --quiet "$RESULT_WORKTREE" "refs/remotes/origin/$RESULT_BRANCH"
+          git -C "$PRIVATE_REPO" worktree add --quiet "$CHECKPOINT_WORKTREE" "refs/remotes/origin/$CHECKPOINT_BRANCH"
+          echo "PRIVATE_RESULT_AND_CHECKPOINT_REFS_READY=true"
+
+      - name: Checkout pinned upstream AMICA reader
+        run: |
+          set -euo pipefail
+          git clone --quiet https://github.com/sccn/amica.git "$UPSTREAM_ROOT"
+          git -C "$UPSTREAM_ROOT" checkout --quiet "$AMICA_COMMIT"
+          test "$(git -C "$UPSTREAM_ROOT" rev-parse HEAD)" = "$AMICA_COMMIT"
+          test -s "$UPSTREAM_ROOT/loadmodout15.m"
+
+      - name: Recreate the exact full-recording AMICA input
+        env:
+          PARTICIPANT_ID: ${{ matrix.participant_id }}
+        run: |
+          set -euo pipefail
+          SUBJECT_EEG="$DATASET_ROOT/$PARTICIPANT_ID/eeg"
+          SET_FILE="$SUBJECT_EEG/$PARTICIPANT_ID"_task-memory_eeg.set
+          CHANNELS_TSV="$SUBJECT_EEG/$PARTICIPANT_ID"_task-memory_channels.tsv
+          SIDECAR_JSON="$SUBJECT_EEG/$PARTICIPANT_ID"_task-memory_eeg.json
+          mkdir -p "$PREP_DIR"
+          python scripts/prepare_fullrecording_amica_input.py \
+            --set-file "$SET_FILE" \
+            --sidecar-json "$SIDECAR_JSON" \
+            --channels-tsv "$CHANNELS_TSV" \
+            --output-dir "$PREP_DIR" \
+            --dataset-root "$DATASET_ROOT" \
+            --dataset-commit "$DATASET_COMMIT" \
+            --participant-id "$PARTICIPANT_ID" \
+            > "$RUNNER_TEMP/prepare.log" 2>&1
+          test -s "$PREP_DIR/amica_preprocessed_input.fdt"
+          test -s "$PREP_DIR/amica_preprocessing_metadata.json"
+          echo "FULL_RECORDING_INPUT_RECREATED=true"
+
+      - name: Run technical Gate A against the pinned AMICA reader
+        env:
+          PARTICIPANT_ID: ${{ matrix.participant_id }}
+          RESULT_PATH: ${{ matrix.result_path }}
+        run: |
+          set -euo pipefail
+          SUBJECT_EEG="$DATASET_ROOT/$PARTICIPANT_ID/eeg"
+          SET_FILE="$SUBJECT_EEG/$PARTICIPANT_ID"_task-memory_eeg.set
+          CHANNELS_TSV="$SUBJECT_EEG/$PARTICIPANT_ID"_task-memory_channels.tsv
+          SIDECAR_JSON="$SUBJECT_EEG/$PARTICIPANT_ID"_task-memory_eeg.json
+          RUN_DIR="$RESULT_WORKTREE/$RESULT_PATH"
+          CHECKPOINT_DIR="$CHECKPOINT_WORKTREE/amica_checkpoint"
+          mkdir -p "$OUT_DIR"
+          python scripts/validate_amica_technical_gate_a.py \
+            --run-dir "$RUN_DIR" \
+            --checkpoint-dir "$CHECKPOINT_DIR" \
+            --channels-tsv "$CHANNELS_TSV" \
+            --sidecar-json "$SIDECAR_JSON" \
+            --upstream-reader "$UPSTREAM_ROOT/loadmodout15.m" \
+            --prepared-fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --current-prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --source-set-file "$SET_FILE" \
+            --output-json "$OUT_DIR/technical_gate_a_validation.json"
+          python - "$RUN_DIR/amica_stage_summary.json" "$OUT_DIR/technical_gate_a_validation.json" "$OUT_DIR/amica_stage_summary_gate_a_validated.json" <<'PY'
+          import hashlib, json, pathlib, sys
+          original=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          gate=json.loads(pathlib.Path(sys.argv[2]).read_text())
+          if gate.get("technical_gate_a_complete") is not True:
+              raise SystemExit("Technical Gate A did not pass")
+          if gate.get("eligible_for_component_adjudication") is not True:
+              raise SystemExit("AMICA fit is not converged and eligible for human review")
+          digest=hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest()
+          validated=dict(original)
+          validated["technical_gate_a_complete"]=True
+          validated["fit_usable_for_component_review"]=True
+          validated["technical_gate_a_validation_sha256"]=digest
+          validated["component_adjudication_complete"]=False
+          validated["residual_epoch_review_complete"]=False
+          validated["confirmatory_model_ready"]=False
+          validated["not_applied_to_connectivity"]=True
+          pathlib.Path(sys.argv[3]).write_text(json.dumps(validated,indent=2)+"\n")
+          PY
+          echo "TECHNICAL_GATE_A_PASSED=true"
+
+      - name: Build human-only component review packet
+        env:
+          PARTICIPANT_ID: ${{ matrix.participant_id }}
+          RESULT_PATH: ${{ matrix.result_path }}
+        run: |
+          set -euo pipefail
+          SUBJECT_EEG="$DATASET_ROOT/$PARTICIPANT_ID/eeg"
+          SET_FILE="$SUBJECT_EEG/$PARTICIPANT_ID"_task-memory_eeg.set
+          CHANNELS_TSV="$SUBJECT_EEG/$PARTICIPANT_ID"_task-memory_channels.tsv
+          RUN_DIR="$RESULT_WORKTREE/$RESULT_PATH"
+          python scripts/build_amica_component_review_bundle.py \
+            --participant-id "$PARTICIPANT_ID" \
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --channels-tsv "$CHANNELS_TSV" \
+            --set-file "$SET_FILE" \
+            --amica-dir "$RUN_DIR" \
+            --summary-json "$OUT_DIR/amica_stage_summary_gate_a_validated.json" \
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --output-dir "$OUT_DIR/component-review" \
+            > "$RUNNER_TEMP/review-packet.log" 2>&1
+          test -s "$OUT_DIR/component-review/component_review.pdf"
+          test -s "$OUT_DIR/component-review/component_adjudication_template.csv"
+          echo "HUMAN_REVIEW_PACKET_GENERATED=true"
+          echo "HUMAN_COMPONENT_ADJUDICATION_COMPLETE=false"
+
+      - name: Archive Gate A validation and review packet in CogSci-16
+        env:
+          PARTICIPANT_ID: ${{ matrix.participant_id }}
+          RESULT_BRANCH: ${{ matrix.result_branch }}
+          CHECKPOINT_BRANCH: ${{ matrix.checkpoint_branch }}
+          RESULT_PATH: ${{ matrix.result_path }}
+          AMICA_RUN_ID: ${{ matrix.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_ASKPASS="$RUNNER_TEMP/git-askpass.sh"
+          export GIT_TERMINAL_PROMPT=0
+          ARCHIVE_BRANCH="results/technical-gate-a-review-$PARTICIPANT_ID-run-$GITHUB_RUN_ID"
+          DEST="$PRIVATE_REPO/results/technical_gate_a/$PARTICIPANT_ID/run-$GITHUB_RUN_ID"
+          mkdir -p "$DEST"
+          cp "$OUT_DIR/technical_gate_a_validation.json" "$DEST/"
+          cp "$OUT_DIR/amica_stage_summary_gate_a_validated.json" "$DEST/"
+          cp "$RESULT_WORKTREE/$RESULT_PATH/amica_stage_summary.json" "$DEST/amica_stage_summary_original.json"
+          cp "$PREP_DIR/amica_preprocessing_metadata.json" "$DEST/"
+          cp -a "$OUT_DIR/component-review" "$DEST/"
+          cat > "$DEST/README.md" <<EOF
+          # AMICA technical Gate A and human review packet
+
+          - Participant: $PARTICIPANT_ID
+          - Source result branch: $RESULT_BRANCH
+          - Source checkpoint branch: $CHECKPOINT_BRANCH
+          - Public Gate A execution run: $GITHUB_RUN_ID
+          - Source AMICA run ID: $AMICA_RUN_ID
+          - Pinned dataset commit: $DATASET_COMMIT
+          - Pinned AMICA source commit: $AMICA_COMMIT
+          - Technical Gate A: passed
+          - Component review packet: generated for human adjudication
+          - Human component adjudication: not completed
+          - Residual epoch review: not completed
+          - Confirmatory model readiness: false
+          - Raw EEG and prepared FDT transferred: false
+          EOF
+          git -C "$PRIVATE_REPO" switch -c "$ARCHIVE_BRANCH"
+          git -C "$PRIVATE_REPO" add -f "results/technical_gate_a/$PARTICIPANT_ID/run-$GITHUB_RUN_ID"
+          git -C "$PRIVATE_REPO" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Archive technical Gate A and human review packet for $PARTICIPANT_ID"
+          git -C "$PRIVATE_REPO" push --quiet origin "$ARCHIVE_BRANCH"
+          echo "PRIVATE_GATE_A_ARCHIVE_VERIFIED=true"
+          echo "PRIVATE_REVIEW_BRANCH=$ARCHIVE_BRANCH"
+
+      - name: Remove raw EEG, prepared FDT and private clones
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ -d "$DATASET_ROOT" ]]; then
+            datalad -C "$DATASET_ROOT" drop --what all --reckless availability >/dev/null 2>&1 || true
+          fi
+          chmod -R u+rwX "$DATASET_ROOT" "$PREP_DIR" "$PRIVATE_REPO" "$RESULT_WORKTREE" "$CHECKPOINT_WORKTREE" "$UPSTREAM_ROOT" "$OUT_DIR" 2>/dev/null || true
+          rm -rf "$DATASET_ROOT" "$PREP_DIR" "$PRIVATE_REPO" "$RESULT_WORKTREE" "$CHECKPOINT_WORKTREE" "$UPSTREAM_ROOT" "$OUT_DIR" "$RUNNER_TEMP/git-askpass.sh" "$RUNNER_TEMP/prepare.log" "$RUNNER_TEMP/review-packet.log"
+          test ! -e "$DATASET_ROOT"
+          test ! -e "$PREP_DIR"
+          test ! -e "$PRIVATE_REPO"
+          test ! -e "$RESULT_WORKTREE"
+          test ! -e "$CHECKPOINT_WORKTREE"
+          test ! -e "$UPSTREAM_ROOT"
+          test ! -e "$OUT_DIR"
+          echo "TEMPORARY_RAW_AND_PRIVATE_DATA_REMOVED=true"
