@@ -3,9 +3,8 @@
   "destination": "lily6485/CogSci-16",
   "include_branches": [
     "checkpoints/*",
-    "results/*",
-    "archive/*"
+    "results/*"
   ],
   "purpose": "preserve exact-state AMICA checkpoints and derived outputs",
-  "attempt": 6
+  "attempt": 7
 }
