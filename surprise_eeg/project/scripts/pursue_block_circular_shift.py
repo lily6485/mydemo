@@ -130,10 +130,20 @@ def circular_shift_predictors(
     return shifted, offsets
 
 
-def evaluate_family(data: pd.DataFrame, family: str, min_subjects: int) -> list[dict]:
+def build_family_context(
+    data: pd.DataFrame, family: str, min_subjects: int
+) -> dict:
+    """Precompute fold-specific nuisance sufficient statistics once.
+
+    Candidate predictors are the only quantities randomized. The nuisance
+    design and EEG outcome are fixed across all circular-shift replicates.
+    Training-fold design matrices are checked against make_pursue_nuisance
+    for every held-out subject before the fast sufficient-statistics path runs.
+    """
     spec = FAMILIES[family]
     models = spec["models"]
-    d = data.copy().reset_index(drop=True)
+    d = data.copy()
+    d["_raw_index"] = d.index.to_numpy()
     d["target"] = d["target_status"].astype(str).eq("rare_target")
     d["y"] = pd.to_numeric(d["CzPz_mean_300_600_uV"], errors="coerce")
     d = d.replace([np.inf, -np.inf], np.nan)
@@ -141,76 +151,296 @@ def evaluate_family(data: pd.DataFrame, family: str, min_subjects: int) -> list[
     subjects = sorted(d["subject"].astype(str).unique())
     if len(subjects) < min_subjects:
         raise ValueError(
-            f"Only {len(subjects)} included subjects for {family}; "
-            f"minimum is {min_subjects}"
+            f"Only {len(subjects)} included subjects for {family}; minimum is {min_subjects}"
+        )
+    rt = pd.to_numeric(d["rt_s"], errors="coerce")
+    if rt.isna().any():
+        raise ValueError(
+            "included_primary rows contain missing RT; exact training-fold median "
+            "imputation cannot be represented by one shared nuisance design"
         )
 
-    per_model: dict[str, dict[str, list[float]]] = {
-        model: {name: [] for name in METRICS} for model in models
-    }
-    for held in subjects:
-        test_mask = d["subject"].astype(str).eq(held).to_numpy()
-        train_mask = ~test_mask
-        train_d, test_d = d.loc[train_mask], d.loc[test_mask]
-        n_train, n_test, _, _ = make_pursue_nuisance(
-            train_d, test_d,
+    categorical = ["target_status", "physical_category_index", "block"]
+    x_nuisance = pd.get_dummies(
+        d[categorical].astype(str), columns=categorical, drop_first=True, dtype=float
+    )
+    x_nuisance["rt_s"] = rt.to_numpy(float)
+    if spec["include_same_category_nuisance"]:
+        x_nuisance["same_category_as_previous"] = pd.to_numeric(
+            d["same_category_as_previous"], errors="coerce"
+        ).fillna(0).to_numpy(float)
+    x_nuisance.insert(0, "intercept", 1.0)
+    columns = list(x_nuisance.columns)
+    N = x_nuisance.to_numpy(float)
+    y = d["y"].to_numpy(float)
+    target = d["target"].to_numpy(bool)
+    n_rows, p = N.shape
+    subject_indices = [
+        np.flatnonzero(d["subject"].astype(str).eq(subject).to_numpy())
+        for subject in subjects
+    ]
+
+    # Verify exact equivalence to the frozen train-only dummy/RT nuisance builder.
+    for subject, test_idx in zip(subjects, subject_indices):
+        train_mask = ~d["subject"].astype(str).eq(subject).to_numpy()
+        test_mask = ~train_mask
+        xtr, xte, _, fold_columns = make_pursue_nuisance(
+            d.loc[train_mask], d.loc[test_mask],
             include_same_category=spec["include_same_category_nuisance"],
         )
-        train = {
-            "N": n_train,
-            "y": train_d["y"].to_numpy(float),
-            "target": train_d["target"].to_numpy(bool),
-        }
-        test = {
-            "N": n_test,
-            "y": test_d["y"].to_numpy(float),
-            "target": test_d["target"].to_numpy(bool),
-        }
-        for model in models:
-            train[model] = pd.to_numeric(train_d[model], errors="raise").to_numpy(float)
-            test[model] = pd.to_numeric(test_d[model], errors="raise").to_numpy(float)
-
-        results, _ = fit_fold(train, test, models)
-        baseline = results.get(spec["baseline"])
-        if baseline is None:
+        if fold_columns != columns:
             raise ValueError(
-                f"Frozen baseline {spec['baseline']} is not identifiable "
-                f"in {family}, held-out subject {held}"
+                f"Nuisance factor levels differ in LOSO fold {subject}; "
+                "cannot use the cached exact-design simulation path"
             )
-        baseline_prediction = baseline[0]
-        null_prediction = results["nuisance_only"][0]
-        y = test["y"]
-        target = test["target"]
-        non_target = ~target
-        for model in models:
-            result = results.get(model)
-            if result is None:
-                continue
-            prediction, observed = result
-            vals = {
-                "delta_vs_baseline_all": metric(observed, baseline_prediction) - metric(observed, prediction),
-                "delta_vs_baseline_target": metric(observed, baseline_prediction, target) - metric(observed, prediction, target),
-                "delta_vs_baseline_nontarget": metric(observed, baseline_prediction, non_target) - metric(observed, prediction, non_target),
-                "improvement_vs_null_all": metric(observed, null_prediction) - metric(observed, prediction),
-            }
-            for name, value in vals.items():
-                if np.isfinite(value):
-                    per_model[model][name].append(float(value))
+        if not np.allclose(xtr, N[train_mask], rtol=0, atol=1e-12):
+            raise ValueError(f"Cached training nuisance design differs in fold {subject}")
+        if not np.allclose(xte, N[test_mask], rtol=0, atol=1e-12):
+            raise ValueError(f"Cached held-out nuisance design differs in fold {subject}")
+
+    group_masks = [target, ~target]
+    SNN_total = N.T @ N
+    SNy_total = N.T @ y
+    static_group_total = []
+    subject_static = []
+    for group_mask in group_masks:
+        Ng = N[group_mask]
+        yg = y[group_mask]
+        static_group_total.append({
+            "SNN": Ng.T @ Ng,
+            "sumN": Ng.sum(axis=0),
+            "n": int(group_mask.sum()),
+            "SNy": Ng.T @ yg,
+        })
+
+    for idx in subject_indices:
+        Ns = N[idx]
+        ys = y[idx]
+        ts = target[idx]
+        item = {"SNN": Ns.T @ Ns, "SNy": Ns.T @ ys, "groups": []}
+        for local_mask in [ts, ~ts]:
+            Nsg = Ns[local_mask]
+            ysg = ys[local_mask]
+            item["groups"].append({
+                "SNN": Nsg.T @ Nsg,
+                "sumN": Nsg.sum(axis=0),
+                "n": int(local_mask.sum()),
+                "SNy": Nsg.T @ ysg,
+            })
+        subject_static.append(item)
+
+    folds = []
+    for subject, idx, own in zip(subjects, subject_indices, subject_static):
+        SNN_train = SNN_total - own["SNN"]
+        SNy_train = SNy_total - own["SNy"]
+        pinv_SNN = np.linalg.pinv(SNN_train)
+        fold = {
+            "subject": subject,
+            "test_idx": idx,
+            "Nte": N[idx],
+            "yte": y[idx],
+            "target_te": target[idx],
+            "SNN": SNN_train,
+            "SNy": SNy_train,
+            "pinv_SNN": pinv_SNN,
+            "beta_null": pinv_SNN @ SNy_train,
+            "groups": [],
+        }
+        for g in range(2):
+            fold["groups"].append({
+                "SNN": static_group_total[g]["SNN"] - own["groups"][g]["SNN"],
+                "sumN": static_group_total[g]["sumN"] - own["groups"][g]["sumN"],
+                "n": static_group_total[g]["n"] - own["groups"][g]["n"],
+                "SNy": static_group_total[g]["SNy"] - own["groups"][g]["SNy"],
+            })
+        folds.append(fold)
+
+    return {
+        "family": family,
+        "models": models,
+        "columns": columns,
+        "data": d,
+        "row_indices": d["_raw_index"].to_numpy(int),
+        "N": N,
+        "y": y,
+        "target": target,
+        "subjects": subjects,
+        "subject_indices": subject_indices,
+        "folds": folds,
+        "n_rows": n_rows,
+        "nuisance_columns": p,
+    }
+
+
+def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
+    """Evaluate every LOSO fold from exact small sufficient-statistic systems."""
+    models = context["models"]
+    n_subjects = len(context["subjects"])
+    n_models = len(models)
+    p = context["nuisance_columns"]
+    N, y, target = context["N"], context["y"], context["target"]
+    X = np.asarray(X, dtype=float)
+    if X.shape != (len(y), n_models) or not np.isfinite(X).all():
+        raise ValueError(
+            f"Shifted predictor matrix has wrong shape or non-finite values: {X.shape}"
+        )
+
+    # Predictor cross-products are accumulated by subject and target condition.
+    # A LOSO training set is total minus the held-out participant.
+    subj_stats = []
+    for idx in context["subject_indices"]:
+        item = {"groups": []}
+        for group_mask in [target[idx], ~target[idx]]:
+            rows = idx[group_mask]
+            Ng, Xg, yg = N[rows], X[rows], y[rows]
+            item["groups"].append({
+                "SNX": Ng.T @ Xg,
+                "sumX": Xg.sum(axis=0),
+                "sumX2": np.square(Xg).sum(axis=0),
+                "sumXY": (Xg * yg[:, None]).sum(axis=0),
+            })
+        subj_stats.append(item)
+
+    total_groups = []
+    for g in range(2):
+        total_groups.append({
+            key: np.sum([s["groups"][g][key] for s in subj_stats], axis=0)
+            for key in ("SNX", "sumX", "sumX2", "sumXY")
+        })
+
+    per_subject = np.full((n_subjects, n_models, 4), np.nan, dtype=float)
+    baseline_idx = models.index(FAMILIES[context["family"]]["baseline"])
+
+    for si, (fold, own) in enumerate(zip(context["folds"], subj_stats)):
+        train_groups = []
+        for g in range(2):
+            train_groups.append({
+                key: total_groups[g][key] - own["groups"][g][key]
+                for key in ("SNX", "sumX", "sumX2", "sumXY")
+            })
+
+        SNX_train = train_groups[0]["SNX"] + train_groups[1]["SNX"]
+        bx = fold["pinv_SNN"] @ SNX_train
+        sd_values, SNA_values, AA_values, Ay_values = [], [], [], []
+        for g in range(2):
+            stats = train_groups[g]
+            static = fold["groups"][g]
+            n_g = static["n"]
+            if n_g <= 1:
+                sd = np.zeros(n_models)
+                sum_xres2 = np.zeros(n_models)
+                SNA = np.zeros((p, n_models))
+                AA = np.zeros(n_models)
+                Ay = np.zeros(n_models)
+            else:
+                sum_xres = stats["sumX"] - static["sumN"] @ bx
+                sum_xres2 = (
+                    stats["sumX2"]
+                    - 2.0 * np.einsum("pm,pm->m", bx, stats["SNX"])
+                    + np.einsum("pm,pq,qm->m", bx, static["SNN"], bx)
+                )
+                variance = (
+                    sum_xres2 - np.square(sum_xres) / n_g
+                ) / (n_g - 1)
+                sd = np.sqrt(np.maximum(variance, 0.0))
+                safe_sd = np.where(sd < 1e-12, 1.0, sd)
+                SNA = (
+                    stats["SNX"] - static["SNN"] @ bx
+                ) / safe_sd[None, :]
+                AA = sum_xres2 / np.square(safe_sd)
+                Ay = (
+                    stats["sumXY"] - np.einsum("pm,p->m", bx, static["SNy"])
+                ) / safe_sd
+            sd_values.append(sd)
+            SNA_values.append(SNA)
+            AA_values.append(AA)
+            Ay_values.append(Ay)
+
+        sd_t, sd_n = sd_values
+        valid = (sd_t >= 1e-8) & (sd_n >= 1e-8)
+        G = np.zeros((n_models, p + 2, p + 2), dtype=float)
+        G[:, :p, :p] = fold["SNN"][None, :, :]
+        for g, col in ((0, p), (1, p + 1)):
+            cross = SNA_values[g].T
+            G[:, :p, col] = cross
+            G[:, col, :p] = cross
+            G[:, col, col] = AA_values[g]
+        rhs = np.zeros((n_models, p + 2), dtype=float)
+        rhs[:, :p] = fold["SNy"][None, :]
+        rhs[:, p] = Ay_values[0]
+        rhs[:, p + 1] = Ay_values[1]
+        coefficients = np.matmul(
+            np.linalg.pinv(G), rhs[:, :, None]
+        )[:, :, 0]
+
+        test_idx = fold["test_idx"]
+        Xte = X[test_idx]
+        xres_te = Xte - fold["Nte"] @ bx
+        safe_t = np.where(sd_t < 1e-12, 1.0, sd_t)
+        safe_n = np.where(sd_n < 1e-12, 1.0, sd_n)
+        a_te = xres_te / safe_t[None, :] * fold["target_te"][:, None]
+        b_te = xres_te / safe_n[None, :] * (~fold["target_te"])[:, None]
+        predictions = (
+            fold["Nte"] @ coefficients[:, :p].T
+            + a_te * coefficients[:, p][None, :]
+            + b_te * coefficients[:, p + 1][None, :]
+        )
+        predictions[:, ~valid] = np.nan
+        if not valid[baseline_idx]:
+            raise ValueError(
+                f"Frozen baseline {models[baseline_idx]} is not identifiable "
+                f"in {context['family']} fold {fold['subject']}"
+            )
+
+        observed = fold["yte"]
+        baseline_prediction = predictions[:, baseline_idx]
+        null_prediction = fold["Nte"] @ fold["beta_null"]
+        mse_all = np.mean(np.square(observed[:, None] - predictions), axis=0)
+        baseline_all = float(np.mean(np.square(observed - baseline_prediction)))
+        null_all = float(np.mean(np.square(observed - null_prediction)))
+        if fold["target_te"].any():
+            mask = fold["target_te"]
+            mse_target = np.mean(
+                np.square(observed[mask, None] - predictions[mask]), axis=0
+            )
+            baseline_target = float(np.mean(
+                np.square(observed[mask] - baseline_prediction[mask])
+            ))
+        else:
+            mse_target = np.full(n_models, np.nan)
+            baseline_target = float("nan")
+        if (~fold["target_te"]).any():
+            mask = ~fold["target_te"]
+            mse_nontarget = np.mean(
+                np.square(observed[mask, None] - predictions[mask]), axis=0
+            )
+            baseline_nontarget = float(np.mean(
+                np.square(observed[mask] - baseline_prediction[mask])
+            ))
+        else:
+            mse_nontarget = np.full(n_models, np.nan)
+            baseline_nontarget = float("nan")
+
+        per_subject[si, :, 0] = baseline_all - mse_all
+        per_subject[si, :, 1] = baseline_target - mse_target
+        per_subject[si, :, 2] = baseline_nontarget - mse_nontarget
+        per_subject[si, :, 3] = null_all - mse_all
 
     rows = []
-    for model in models:
+    metric_names = list(METRICS)
+    for mi, model in enumerate(models):
         row = {
-            "model_family": family,
+            "model_family": context["family"],
             "model": model,
-            "n_subjects_included": int(d["subject"].nunique()),
+            "n_subjects_included": int(n_subjects),
         }
-        for name in METRICS:
-            vals = per_model[model][name]
-            row[name] = float(np.mean(vals)) if vals else float("nan")
-            row[f"n_subjects_{name}"] = len(vals)
+        for metric_index, name in enumerate(metric_names):
+            values = per_subject[:, mi, metric_index]
+            finite = np.isfinite(values)
+            row[name] = float(np.mean(values[finite])) if finite.any() else float("nan")
+            row[f"n_subjects_{name}"] = int(finite.sum())
         rows.append(row)
     return rows
-
 
 def run_simulation(
     raw: pd.DataFrame, *, reps: int, seed: int, min_subjects: int,
