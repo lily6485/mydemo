@@ -61,6 +61,26 @@ def test_pinned_reader_dimensions_use_actual_w_and_full_data_space(tmp_path):
     assert result["c_trailing_values_ignored_by_reader"] == 1
 
 
+def test_filter_metadata_accepts_documented_legacy_label_but_checks_settings():
+    current = {
+        "implementation": "MNE Raw.filter",
+        "l_freq_hz": 1.0,
+        "h_freq_hz": 45.0,
+        "mne_defaults": True,
+    }
+    legacy = {
+        "implementation": "MNE Raw.filter (same call as project eeg.load_raw_eeg)",
+        "l_freq_hz": 1,
+        "h_freq_hz": 45,
+        "mne_defaults": True,
+    }
+    assert gate.equivalent_filter_metadata(current, legacy)
+    changed = dict(legacy, h_freq_hz=40)
+    assert not gate.equivalent_filter_metadata(current, changed)
+    unknown = dict(legacy, implementation="custom filter")
+    assert not gate.equivalent_filter_metadata(current, unknown)
+
+
 def test_resumed_stage_segment_end_is_cumulative_iteration_cap():
     assert gate.expected_segment_end_iteration({
         "optimizer_iteration_start": 800,
