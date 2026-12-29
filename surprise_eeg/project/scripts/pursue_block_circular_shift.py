@@ -102,26 +102,52 @@ def validate_complete_blocks(raw: pd.DataFrame) -> None:
         )
 
 
+def build_block_shift_plan(raw: pd.DataFrame) -> list[tuple[str, int, np.ndarray]]:
+    """Precompute positional row order for every original block exactly once."""
+    if not raw.index.is_unique:
+        raise ValueError("Raw trial table must have a unique index for block shifting")
+    group_cols = ["subject", "candidate_block_index_from_digit1_runs"]
+    plan: list[tuple[str, int, np.ndarray]] = []
+    for (subject, block), labels in raw.groupby(group_cols, sort=True).groups.items():
+        ordered_labels = raw.loc[labels].sort_values(
+            "candidate_task_trial_index", kind="stable"
+        ).index
+        positions = raw.index.get_indexer(ordered_labels)
+        if (positions < 0).any():
+            raise AssertionError("Could not map original block rows to matrix positions")
+        plan.append((str(subject), int(block), positions))
+    return plan
+
+
+def shift_predictor_matrix(
+    raw: pd.DataFrame,
+    rng: np.random.Generator,
+    plan: list[tuple[str, int, np.ndarray]],
+) -> tuple[np.ndarray, list[dict]]:
+    """Apply one joint non-identity circular shift per precomputed original block."""
+    original = raw[PREDICTORS].to_numpy(dtype=float)
+    shifted = original.copy()
+    offsets: list[dict] = []
+    for subject, block, positions in plan:
+        offset = int(rng.integers(1, 40))  # exclude identity; offsets 1..39
+        shifted[positions] = np.roll(original[positions], shift=offset, axis=0)
+        offsets.append({
+            "subject": subject,
+            "block": block,
+            "offset_trials": offset,
+        })
+    return shifted, offsets
+
+
 def circular_shift_predictors(
     raw: pd.DataFrame, rng: np.random.Generator
 ) -> tuple[pd.DataFrame, list[dict]]:
     """Jointly rotate all candidate columns within each original 40-trial block."""
     validate_complete_blocks(raw)
+    plan = build_block_shift_plan(raw)
+    shifted_values, offsets = shift_predictor_matrix(raw, rng, plan)
     shifted = raw.copy(deep=True)
-    offsets: list[dict] = []
-    group_cols = ["subject", "candidate_block_index_from_digit1_runs"]
-    for (subject, block), index in shifted.groupby(group_cols, sort=True).groups.items():
-        ordered = shifted.loc[index].sort_values(
-            "candidate_task_trial_index", kind="stable"
-        ).index
-        offset = int(rng.integers(1, 40))  # exclude identity; offsets 1..39
-        values = shifted.loc[ordered, PREDICTORS].to_numpy(dtype=float)
-        shifted.loc[ordered, PREDICTORS] = np.roll(values, shift=offset, axis=0)
-        offsets.append({
-            "subject": str(subject),
-            "block": int(block),
-            "offset_trials": offset,
-        })
+    shifted.loc[:, PREDICTORS] = shifted_values
     # Explicitly prove that the operation did not alter trial identities or flags.
     identity = ["subject", "candidate_block_index_from_digit1_runs",
                 "candidate_task_trial_index", "included_primary"]
@@ -315,6 +341,9 @@ def run_simulation(
         raw["candidate_task_trial_index"], errors="raise"
     ).astype(int)
     validate_complete_blocks(raw)
+    # Block order is invariant across all replicates; cache it once rather than
+    # repeating 1,350 pandas group/sort operations in every replicate.
+    block_shift_plan = build_block_shift_plan(raw)
     inclusion_before = parse_bool_series(raw["included_primary"]).to_numpy()
     included_n = int(inclusion_before.sum())
     rng = np.random.default_rng(seed)
@@ -344,22 +373,15 @@ def run_simulation(
     offset_audit = []
     offset_rows = []
     for iteration in range(1, reps + 1):
-        shifted, offsets = circular_shift_predictors(raw, rng)
-        # Critical ordering: rotate complete original blocks first, then apply
-        # the frozen primary inclusion flag and the existing category validity rule.
-        shifted_included = shifted[
-            parse_bool_series(shifted["included_primary"])
-        ].copy()
-        shifted_included["physical_category_index"] = pd.to_numeric(
-            shifted_included["physical_category_index"], errors="coerce"
-        )
-        shifted_included = shifted_included[
-            shifted_included["physical_category_index"].notna()
-        ].copy()
+        shifted_values, offsets = shift_predictor_matrix(raw, rng, block_shift_plan)
+        # Critical ordering is unchanged: values are rotated on every complete
+        # original block before selecting the frozen included_primary/category-valid
+        # rows. Context row indices encode exactly those frozen post-shift filters;
+        # outcomes, identities, nuisance columns and inclusion flags never move.
         for family, context in contexts.items():
-            X_shifted = shifted_included.loc[
-                context["row_indices"], context["models"]
-            ].to_numpy(float)
+            model_positions = [PREDICTORS.index(name) for name in context["models"]]
+            selected_positions = raw.index.get_indexer(context["row_indices"])
+            X_shifted = shifted_values[np.ix_(selected_positions, model_positions)]
             rows = evaluate_family_fast(context, X_shifted)
             for row in rows:
                 row["iteration"] = iteration
