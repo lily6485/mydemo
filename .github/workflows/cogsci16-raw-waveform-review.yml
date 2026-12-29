@@ -70,6 +70,7 @@ jobs:
             datalad -C "$DATASET_ROOT" get "$set_file" "$channels"
             test -s "$DATASET_ROOT/$set_file"
             out="$REVIEW_ROOT/$participant"
+            mkdir -p "$out"
             python scripts/inspect_raw_qc_anomalies.py \
               --participant "$participant" \
               --raw-set "$DATASET_ROOT/$set_file" \
