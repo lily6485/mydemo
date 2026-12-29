@@ -1,0 +1,63 @@
+from pathlib import Path
+import sys
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import validate_amica_technical_gate_a as gate
+
+
+def test_parameter_echoes_compare_declared_values_to_runtime_echoes():
+    params = {key: "1" for key in gate.PARAM_LOG_MAP}
+    echoes = {label: 1.0 for label in gate.PARAM_LOG_MAP.values()}
+    checked = gate.check_parameter_echoes(params, echoes)
+    assert len(checked) == len(gate.PARAM_LOG_MAP)
+    assert all(item["match"] for item in checked.values())
+
+
+def test_stop_reason_and_final_iteration_parser():
+    log = (
+        "max_iter = 100000\n"
+        "Exiting because likelihood increasing by less than 1e-10 for more than 5 iterations\n"
+        "iter 46 lrate = 0.000625 LL = -2.6169301685 nd = 0.02156\n"
+    )
+    assert gate.parse_stop_reason(log) == "likelihood_increment_threshold"
+    assert gate.parse_last_iteration(log) == {
+        "iteration": 46,
+        "learning_rate": 0.000625,
+        "log_likelihood": -2.6169301685,
+        "nd_update_norm": 0.02156,
+    }
+
+
+def test_pinned_reader_dimensions_use_actual_w_and_full_data_space(tmp_path):
+    n_models, n_components, n_channels, n_mix = 1, 2, 3, 2
+    np.array([1.0], dtype="<f8").tofile(tmp_path / "gm")
+    np.array([[1.0, 0.1], [0.2, 1.0]], dtype="<f8").ravel(order="F").tofile(tmp_path / "W")
+    np.array([0.1, 0.2, 0.3], dtype="<f8").tofile(tmp_path / "mean")
+    np.eye(n_channels, dtype="<f8").ravel(order="F").tofile(tmp_path / "S")
+    np.array([1, 2, 99], dtype="<i4").tofile(tmp_path / "comp_list")
+    np.array([1.0, 2.0, 99.0], dtype="<f8").tofile(tmp_path / "c")
+    for name in ("alpha", "mu", "sbeta", "rho"):
+        np.arange(1, n_mix * n_components + 1, dtype="<f8").tofile(tmp_path / name)
+    np.arange(1, n_components * n_components + 1, dtype="<f8").tofile(tmp_path / "A")
+
+    summary = {
+        "num_models": n_models,
+        "pcakeep": n_components,
+        "num_mix_comps": n_mix,
+        "n_channels": n_channels,
+    }
+    result = gate.validate_upstream_reader_dimensions(tmp_path, summary)
+    assert result["W_shape"] == [2, 2, 1]
+    assert result["S_shape"] == [3, 3]
+    assert result["mean_shape"] == [3, 1]
+    assert result["derived_data_space_mixing_shape"] == [3, 2]
+    assert result["comp_list_total_values"] == 3
+    assert result["comp_list_trailing_values_ignored_by_reader"] == 1
+    assert result["c_trailing_values_ignored_by_reader"] == 1
+
+
+def test_microvolt_unit_normalization():
+    for value in ("microV", "µV", "μV", "uV", "microvolts"):
+        assert gate.normalize_unit(value) == "microV"
