@@ -13,10 +13,8 @@ permissions:
 
 jobs:
   decide-and-dispatch:
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'amica/sub033-iterative-convergence' &&
-      github.event.workflow_run.head_repository.full_name == 'lily6485/mydemo'
+    # Temporarily paused while private AMICA checkpoint refs are migrated into CogSci-16.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
