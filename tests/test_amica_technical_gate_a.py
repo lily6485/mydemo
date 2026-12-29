@@ -58,6 +58,20 @@ def test_pinned_reader_dimensions_use_actual_w_and_full_data_space(tmp_path):
     assert result["c_trailing_values_ignored_by_reader"] == 1
 
 
+def test_bids_source_path_preserves_git_annex_symlink_basename(tmp_path):
+    annex_object = tmp_path / "annex-object"
+    annex_object.write_bytes(b"fixture")
+    bids_path = tmp_path / "sub-032_task-memory_eeg.set"
+    bids_path.symlink_to(annex_object)
+
+    preserved = gate.preserve_bids_source_path(bids_path)
+
+    assert preserved.name == "sub-032_task-memory_eeg.set"
+    assert preserved.is_file()
+    assert gate.sha256_file(preserved) == gate.sha256_file(annex_object)
+
+
+
 def test_microvolt_unit_normalization():
     for value in ("microV", "µV", "μV", "uV", "microvolts"):
         assert gate.normalize_unit(value) == "microV"
