@@ -51,6 +51,46 @@ def patch_leave_iteration(text: str) -> str:
     return replace_once(text, anchor, addition, "terminal evaluated iteration checkpoint")
 
 
+
+def patch_likelihood_increment_counter(text: str) -> str:
+    """Count only small non-negative LL improvements toward min_dll stopping.
+
+    Negative LL increments are handled by AMICA's existing likelihood-decrease
+    branch (including its learning-rate response); they must not also count as
+    insufficient positive improvement toward the min_dll stop condition.
+    """
+    anchor = """          if (use_min_dll) then
+              if ((LL(iter) - LL(iter-1)) < min_dll) then
+                  numincs = numincs + 1
+                  if (numincs > maxincs) then
+                     leave = .true.
+                     print *, 'Exiting because likelihood increasing by less than ', min_dll, ' for more than ', maxincs, ' iterations ...'
+                     write(20,"(a,e13.5,a,i6,a)") 'Exiting because likelihood increasing by less than ', min_dll, ' for more than ', maxincs, &
+                          ' iterations ...'
+                 end if
+              else
+                 numincs = 0
+              end if 
+          end if
+"""
+    replacement = """          if (use_min_dll) then
+              if (((LL(iter) - LL(iter-1)) >= dble(0.0)) .and. &
+                  ((LL(iter) - LL(iter-1)) < min_dll)) then
+                  numincs = numincs + 1
+                  if (numincs > maxincs) then
+                     leave = .true.
+                     print *, 'Exiting because likelihood increasing by less than ', min_dll, ' for more than ', maxincs, ' iterations ...'
+                     write(20,"(a,e13.5,a,i6,a)") 'Exiting because likelihood increasing by less than ', min_dll, ' for more than ', maxincs, &
+                          ' iterations ...'
+                 end if
+              else
+                 numincs = 0
+              end if 
+          end if
+"""
+    return replace_once(text, anchor, replacement, "non-negative likelihood increment counter")
+
+
 def patch_source(text: str, *, terminal_iteration_checkpoint_fix: bool = True) -> str:
     # Parse continuation coordinates/counters and restore mutable optimizer
     # scalars separately from the original parameter-file defaults.
@@ -271,6 +311,7 @@ do
    end if
 """
     text = replace_once(text, anchor, addition, "global iteration loop")
+    text = patch_likelihood_increment_counter(text)
     if terminal_iteration_checkpoint_fix:
         text = patch_leave_iteration(text)
 
