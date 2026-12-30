@@ -33,10 +33,10 @@ def test_rng_restore_is_reapplied_after_initialization_at_optimizer_boundary(tmp
     anchor = """!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 if (segment_end_iter <= 0) segment_end_iter = max_iter
 """
-    source.write_text(anchor, encoding="utf-8")
+    source.write_text("call restore_checkpoint_rng\n" + anchor, encoding="utf-8")
     patch_rng_restore_at_optimizer_boundary(tmp_path)
     patched = source.read_text(encoding="utf-8")
-    assert patched.count("call restore_checkpoint_rng") == 1
+    assert patched.count("call restore_checkpoint_rng") == 2
     assert "if (resume_iter > 0) then" in patched
     assert "call MPI_BARRIER(MPI_COMM_WORLD, ierr)" in patched
     assert patched.endswith(anchor)
