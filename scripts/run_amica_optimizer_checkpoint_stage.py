@@ -418,8 +418,8 @@ def migrate_legacy_likelihood_checkpoint(
     copied_state_path = destination / "checkpoint_state.txt"
     state_text = copied_state_path.read_text(encoding="ascii")
     updated_text, count = re.subn(
-        r"(?m)^(numincs\\s+)\\S+(\\s*)$",
-        rf"\\g<1>{recomputed}\\g<2>",
+        r"(?m)^(numincs\s+)\S+(\s*)$",
+        rf"\g<1>{recomputed}\g<2>",
         state_text,
         count=1,
     )
@@ -461,11 +461,11 @@ def migrate_legacy_likelihood_checkpoint(
     summary["stop_reason"] = "legacy_likelihood_increment_false_positive_reclassified"
     summary["checkpoint_migration"] = audit
     (destination / "amica_stage_summary.json").write_text(
-        json.dumps(summary, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(summary, indent=2) + "\n", encoding="utf-8"
     )
     manifest["checkpoint_state.txt"] = sha256(copied_state_path)
     (destination / "sha256_manifest.json").write_text(
-        json.dumps(manifest, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
     runtime_manifest_path = destination / "runtime_manifest.json"
     if runtime_manifest_path.is_file():
@@ -473,7 +473,7 @@ def migrate_legacy_likelihood_checkpoint(
         runtime_manifest["patched_source_sha256"] = migrated_source_hashes
         runtime_manifest["checkpoint_migration"] = audit
         runtime_manifest_path.write_text(
-            json.dumps(runtime_manifest, indent=2) + "\\n", encoding="utf-8"
+            json.dumps(runtime_manifest, indent=2) + "\n", encoding="utf-8"
         )
     for name in ("A", "W", "S", "mean", "c", "gm", "alpha", "mu", "sbeta", "rho",
                  "LL", "comp_list", "checkpoint_rng_state.txt"):
