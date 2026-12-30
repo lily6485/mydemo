@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import pickle
 from pathlib import Path
 
 import numpy as np
@@ -256,28 +257,23 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
         Ate = xrte / safe_t[None, :] * target_te[:, None]
         Bte = xrte / safe_n[None, :] * (~target_te)[:, None]
 
-        p = Ntr.shape[1]
-        m = len(models)
-        G = np.zeros((m, p + 2, p + 2), dtype=float)
-        base_gram = Ntr.T @ Ntr
-        G[:, :p, :p] = base_gram[None, :, :]
-        G[:, :p, p] = (Ntr.T @ A).T
-        G[:, p, :p] = G[:, :p, p]
-        G[:, :p, p + 1] = (Ntr.T @ B).T
-        G[:, p + 1, :p] = G[:, :p, p + 1]
-        G[:, p, p] = np.square(A).sum(axis=0)
-        G[:, p + 1, p + 1] = np.square(B).sum(axis=0)
-        rhs = np.zeros((m, p + 2), dtype=float)
-        rhs[:, :p] = fold["Nty"][None, :]
-        rhs[:, p] = (A * ytr[:, None]).sum(axis=0)
-        rhs[:, p + 1] = (B * ytr[:, None]).sum(axis=0)
-        coef = (np.linalg.pinv(G) @ rhs[:, :, None])[:, :, 0]
-
-        pred = (
-            Nte @ coef[:, :p].T
-            + Ate * coef[:, p][None, :]
-            + Bte * coef[:, p + 1][None, :]
-        )
+        # Frisch-Waugh-Lovell reduction: eliminate the nuisance block first,
+        # then solve only one 2x2 residualized system per candidate model.
+        # This is algebraically equivalent to pinv([N,A,B]) but avoids
+        # repeatedly pseudo-inverting (p+2)x(p+2) matrices 1.08M times.
+        C = np.stack([A.T, B.T], axis=1)  # models x 2 x observations
+        C = np.transpose(C, (0, 2, 1))    # models x observations x 2
+        Cte = np.stack([Ate.T, Bte.T], axis=1)
+        Cte = np.transpose(Cte, (0, 2, 1))
+        pinvN = fold["pinv_Ntr"]
+        nuisance_C = np.einsum("pn,mnk->mpk", pinvN, C)
+        C_res = C - np.einsum("np,mpk->mnk", Ntr, nuisance_C)
+        y_res = ytr - Ntr @ (pinvN @ ytr)
+        gram2 = np.einsum("mnk,mnl->mkl", C_res, C_res)
+        rhs2 = np.einsum("mnk,n->mk", C_res, y_res)
+        gamma = np.einsum("mkl,ml->mk", np.linalg.pinv(gram2), rhs2)
+        beta_nuisance = pinvN @ (ytr[:, None] - np.einsum("mnk,mk->mn", C, gamma))
+        pred = np.einsum("np,mp->nm", Nte, beta_nuisance) + np.einsum("mnk,mk->mn", Cte, gamma)
         pred[:, ~valid] = np.nan
         if not valid[baseline_idx]:
             raise ValueError(
@@ -372,7 +368,42 @@ def run_simulation(
     simulation_rows = []
     offset_audit = []
     offset_rows = []
-    for iteration in range(1, reps + 1):
+    checkpoint_path = output_dir / ".pursue_circular_shift_checkpoint.pkl"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    start_iteration = 1
+    if checkpoint_path.exists():
+        with checkpoint_path.open("rb") as handle:
+            checkpoint = pickle.load(handle)
+        if checkpoint.get("seed") != seed or checkpoint.get("reps") != reps:
+            raise ValueError("Checkpoint seed/reps do not match this formal run")
+        if checkpoint.get("raw_rows") != len(raw) or checkpoint.get("raw_subjects") != int(raw.subject.nunique()):
+            raise ValueError("Checkpoint cohort dimensions do not match current input")
+        simulation_rows = checkpoint["simulation_rows"]
+        offset_audit = checkpoint["offset_audit"]
+        offset_rows = checkpoint["offset_rows"]
+        rng.bit_generator.state = checkpoint["rng_state"]
+        start_iteration = int(checkpoint["next_iteration"])
+        print(f"Resuming at replicate {start_iteration}/{reps}", flush=True)
+
+    def save_checkpoint(next_iteration: int) -> None:
+        payload = {
+            "seed": seed, "reps": reps, "raw_rows": len(raw),
+            "raw_subjects": int(raw.subject.nunique()),
+            "next_iteration": next_iteration,
+            "rng_state": rng.bit_generator.state,
+            "simulation_rows": simulation_rows,
+            "offset_audit": offset_audit,
+            "offset_rows": offset_rows,
+        }
+        temporary = checkpoint_path.with_suffix(".tmp")
+        with temporary.open("wb") as handle:
+            pickle.dump(payload, handle, protocol=pickle.HIGHEST_PROTOCOL)
+            handle.flush()
+            import os
+            os.fsync(handle.fileno())
+        temporary.replace(checkpoint_path)
+
+    for iteration in range(start_iteration, reps + 1):
         shifted_values, offsets = shift_predictor_matrix(raw, rng, block_shift_plan)
         # Critical ordering is unchanged: values are rotated on every complete
         # original block before selecting the frozen included_primary/category-valid
@@ -400,6 +431,8 @@ def run_simulation(
         })
         if iteration % 25 == 0 or iteration == reps:
             print(f"Completed circular-shift replicate {iteration}/{reps}", flush=True)
+        if iteration % 25 == 0:
+            save_checkpoint(iteration + 1)
 
     sims = pd.DataFrame(simulation_rows)
     expected_records = reps * sum(len(v["models"]) for v in FAMILIES.values())
@@ -497,6 +530,8 @@ def run_simulation(
     (output_dir / "pursue_circular_shift_report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
+    if checkpoint_path.exists():
+        checkpoint_path.unlink()
     return report
 
 
