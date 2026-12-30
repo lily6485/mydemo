@@ -7,7 +7,7 @@
   "source_dataset_commit": "e23b1711983de2561c7dc40cc2736ed346a8d651",
   "compute_repository": "lily6485/mydemo",
   "compute_branch": "compute/surprise-eeg-pursue",
-  "implementation_commit": "005bf427124c1eceb232feaf97b22b901fe9d0b2",
+  "implementation_commit": "00c2f514e6312e02c4a3dc5aa3c19adb3d50be5b",
   "workflow": ".github/workflows/pursue-circular-shift-full.yml",
   "protocol": "Rotate all 15 frozen candidate predictor columns jointly by independent uniform nonzero circular offsets 1..39 within each original participant x 40-trial block; rotate complete raw blocks before applying included_primary; keep outcomes, trial identities and nuisance variables fixed; evaluate frozen candidate families using LOSO.",
   "expected_complete_subjects": 270,
@@ -46,6 +46,9 @@
     "issue": "Three LOSO held-out folds have no non-target test rows; the subgroup MSE is undefined for those folds. Existing aggregation included NaN values, poisoning all replicate-level nontarget means.",
     "correction": "Use paired finite MSE differences only when both reference and candidate MSE are defined on the same held-out mask. Undefined folds are omitted for that metric only; they are never replaced with zero.",
     "checkpoint_migration": "Replay the deterministic offsets from seed 20261229 and verify every saved per-replicate offset digest. Recompute only delta_vs_baseline_nontarget and its valid-fold count, while asserting all unaffected metrics match the checkpoint.",
-    "acceptance": "All 30000 model records must have finite metrics; n_subjects_delta_vs_baseline_nontarget must be positive and transparently record valid fold counts; observed metrics and all 60 summary rows must be finite with 2000 valid null replicates."
+    "acceptance": "All 30000 model records must have finite metrics; n_subjects_delta_vs_baseline_nontarget must be positive and transparently record valid fold counts; observed metrics and all 60 summary rows must be finite with 2000 valid null replicates.",
+    "replay_commit": "00c2f514e6312e02c4a3dc5aa3c19adb3d50be5b",
+    "triggered_after_code_commit": true,
+    "updated_at": "2026-12-30"
   }
 }
