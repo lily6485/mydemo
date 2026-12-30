@@ -27,8 +27,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lily6485/mydemo
-          ref: cf36b2e605c5cdaad171198e26fbe9cdf1245f3a
+          ref: 5a7bf62c56a0c1bf04b51ab53f986abe4a9f4c26
           path: checkpoint-tooling
+      - name: Check out exact historical preprocessing implementation
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/mydemo
+          ref: 026cd9f51615f38791e7eda16f00752edc9d376c
+          path: prep-source
       - name: Check out original checkpoint branch read-only
         uses: actions/checkout@v4
         with:
@@ -92,7 +98,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python checkpoint-tooling/scripts/prepare_fullrecording_amica_input.py \
+          python prep-source/scripts/prepare_fullrecording_amica_input.py \
             --set-file "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_eeg.set" \
             --sidecar-json "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_eeg.json" \
             --channels-tsv "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_channels.tsv" \
@@ -117,8 +123,8 @@ jobs:
         run: |
           set +e
           if [[ -d "$DATASET_ROOT/.git" ]]; then datalad -C "$DATASET_ROOT" drop --what all --reckless availability; fi
-          chmod -R u+rwX "$DATASET_ROOT" "$PREP_DIR" "$RESTORE_DIR" checkpoint archive upstream-amica checkpoint-tooling 2>/dev/null
-          rm -rf "$DATASET_ROOT" "$PREP_DIR" "$RESTORE_DIR" checkpoint archive upstream-amica checkpoint-tooling
+          chmod -R u+rwX "$DATASET_ROOT" "$PREP_DIR" "$RESTORE_DIR" checkpoint archive upstream-amica checkpoint-tooling prep-source 2>/dev/null
+          rm -rf "$DATASET_ROOT" "$PREP_DIR" "$RESTORE_DIR" checkpoint archive upstream-amica checkpoint-tooling prep-source
           test ! -e "$DATASET_ROOT"
           test ! -e "$PREP_DIR"
           test ! -e "$RESTORE_DIR"
