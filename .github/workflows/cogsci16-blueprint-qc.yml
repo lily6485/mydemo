@@ -321,7 +321,7 @@ jobs:
           cp -R "$REVIEW_ROOT/." "$dest/"
           python - "$dest/provenance.json" <<'PY'
           import json,os,pathlib,subprocess,sys
-          d={"execution_repository":"lily6485/mydemo","workflow_run_id":int(os.environ["GITHUB_RUN_ID"]),"workflow_commit":os.environ["GITHUB_SHA"],"private_analysis_repository":"lily6485/CogSci-16","analysis_code_commit":subprocess.check_output(["git","-C","../cogsci16","rev-parse","HEAD"],text=True).strip(),"dataset":"OpenNeuro ds003838 v1.0.6","dataset_git_commit":"2b2929557878cbd1278c7ef5281f6f875b74152a","participants":["sub-067","sub-091","sub-079","sub-096"],"raw_eeg_transferred":False,"automatic_participant_exclusion":False,"amica_run":False}
+          d={"execution_repository":"lily6485/mydemo","workflow_run_id":int(os.environ["GITHUB_RUN_ID"]),"workflow_commit":os.environ["GITHUB_SHA"],"private_analysis_repository":"lily6485/CogSci-16","analysis_code_commit":subprocess.check_output(["git","-C",os.environ["GITHUB_WORKSPACE"]+"/cogsci16","rev-parse","HEAD"],text=True).strip(),"dataset":"OpenNeuro ds003838 v1.0.6","dataset_git_commit":"2b2929557878cbd1278c7ef5281f6f875b74152a","participants":["sub-067","sub-091","sub-079","sub-096"],"raw_eeg_transferred":False,"automatic_participant_exclusion":False,"amica_run":False}
           pathlib.Path(sys.argv[1]).write_text(json.dumps(d,indent=2)+"\\n")
           PY
           git config user.name "CogSci-16 waveform review"
