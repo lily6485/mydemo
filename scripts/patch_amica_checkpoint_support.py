@@ -91,7 +91,10 @@ def patch_likelihood_increment_counter(text: str) -> str:
     return replace_once(text, anchor, replacement, "non-negative likelihood increment counter")
 
 
-def patch_source(text: str, *, terminal_iteration_checkpoint_fix: bool = True) -> str:
+def patch_source(
+    text: str, *, terminal_iteration_checkpoint_fix: bool = True,
+    likelihood_counter_fix: bool = True,
+) -> str:
     # Parse continuation coordinates/counters and restore mutable optimizer
     # scalars separately from the original parameter-file defaults.
     anchor = """     case('max_iter')
@@ -311,7 +314,8 @@ do
    end if
 """
     text = replace_once(text, anchor, addition, "global iteration loop")
-    text = patch_likelihood_increment_counter(text)
+    if likelihood_counter_fix:
+        text = patch_likelihood_increment_counter(text)
     if terminal_iteration_checkpoint_fix:
         text = patch_leave_iteration(text)
 
@@ -450,6 +454,7 @@ def apply_patch(
     output_dir: Path,
     *,
     terminal_iteration_checkpoint_fix: bool = True,
+    likelihood_counter_fix: bool = True,
 ) -> None:
     source_dir = source_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -460,6 +465,7 @@ def apply_patch(
     source = patch_source(
         source_path.read_text(encoding="utf-8"),
         terminal_iteration_checkpoint_fix=terminal_iteration_checkpoint_fix,
+        likelihood_counter_fix=likelihood_counter_fix,
     )
     header = patch_header(header_path.read_text(encoding="utf-8"))
     (output_dir / "amica17.f90").write_text(source, encoding="utf-8")
