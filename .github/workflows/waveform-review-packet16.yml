@@ -1,0 +1,126 @@
+name: Private waveform review packet 16
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/waveform-review-packet16.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cogsci16-waveform-review-packet16
+  cancel-in-progress: false
+
+jobs:
+  render-private-review-packet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out public runner harness
+        uses: actions/checkout@v4
+
+      - name: Check out private CogSci-16 source and review queue
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/CogSci-16
+          ref: main
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: cogsci16
+          persist-credentials: false
+
+      - name: Install git-annex and DataLad
+        run: |
+          set -euo pipefail
+          sudo apt-get update >/tmp/apt16.log 2>&1
+          sudo apt-get install -y git-annex >>/tmp/apt16.log 2>&1
+          python -m pip install --quiet --disable-pip-version-check datalad
+
+      - name: Clone and pin frozen OpenNeuro snapshot
+        run: |
+          set -euo pipefail
+          datalad clone https://github.com/OpenNeuroDatasets/ds003838.git frozen_source >/tmp/clone16.log 2>&1
+          git -C frozen_source checkout 2b2929557878cbd1278c7ef5281f6f875b74152a >/tmp/checkout16.log 2>&1
+          test "$(git -C frozen_source rev-parse HEAD)" = "2b2929557878cbd1278c7ef5281f6f875b74152a"
+
+      - name: Retrieve only source recordings required by the private queue
+        shell: bash
+        run: |
+          set -euo pipefail
+          queue="cogsci16/reports/raw_waveform_review/PRIORITY_REVIEW_QUEUE.tsv"
+          subjects="$(awk -F '\t' '!/^#/ && $1 ~ /^[0-9]+$/ {print $2}' "$queue" | sort -u)"
+          test -n "$subjects"
+          for subject in $subjects; do
+            raw_rel="$subject/eeg/$subject"_task-memory_eeg.set
+            expected="$(git -C frozen_source annex lookupkey "$raw_rel" 2>/dev/null)"
+            if [[ ! "$expected" =~ ^MD5E-s[0-9]+--[0-9a-f]{32}\.set$ ]]; then
+              echo "Frozen-source input validation failed."
+              exit 2
+            fi
+            if ! datalad -C frozen_source get "$raw_rel" >/tmp/datalad-get16.log 2>&1; then
+              echo "Frozen-source retrieval failed."
+              exit 3
+            fi
+            expected_size="$(printf '%s' "$expected" | sed -E 's/^MD5E-s([0-9]+)--.*/\1/')"
+            if [[ "$(stat -L -c %s "frozen_source/$raw_rel")" != "$expected_size" ]]; then
+              echo "Frozen-source file integrity validation failed."
+              exit 4
+            fi
+          done
+          echo "Frozen-source retrieval and integrity checks completed."
+
+      - name: Install private waveform rendering dependencies
+        working-directory: cogsci16
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet --disable-pip-version-check -e .
+          python -m pip install --quiet --disable-pip-version-check "mne>=1.8,<2" "eeglabio>=0.0.2,<1" "pymatreader>=1.1,<2" matplotlib
+
+      - name: Render all-channel review figures without public artifacts
+        working-directory: cogsci16
+        run: |
+          set -euo pipefail
+          if ! python scripts/render_waveform_review16.py \
+            --queue-tsv reports/raw_waveform_review/PRIORITY_REVIEW_QUEUE.tsv \
+            --dataset-root ../frozen_source \
+            --output-dir reports/raw_waveform_review/priority_packet16 \
+            --source-commit 2b2929557878cbd1278c7ef5281f6f875b74152a \
+            >/tmp/render-waveform-review16.log 2>&1; then
+            echo "Private waveform packet rendering failed."
+            exit 5
+          fi
+          test "$(find reports/raw_waveform_review/priority_packet16 -maxdepth 1 -name 'priority-*.png' | wc -l)" -eq 19
+          test -f reports/raw_waveform_review/priority_packet16/review_index.tsv
+          echo "Private waveform review packet generated."
+
+      - name: Persist review packet only to private CogSci-16
+        working-directory: cogsci16
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f reports/raw_waveform_review/priority_packet16
+          if git diff --cached --quiet; then
+            echo "No private review packet changes to persist."
+          else
+            git commit -m "Add private all-channel waveform review packet 16" >/tmp/commit16.log 2>&1
+            git remote add persist "https://x-access-token:$PRIVATE_REPO_TOKEN@github.com/lily6485/CogSci-16.git"
+            if ! git push persist HEAD:main >/tmp/push16.log 2>&1; then
+              echo "Private review packet persistence failed."
+              exit 6
+            fi
+            echo "Private waveform review packet persisted."
+          fi
+
+      - name: Remove source data and temporary files
+        if: always()
+        run: |
+          set +e
+          if [[ -d frozen_source/.git ]]; then datalad -C frozen_source drop --what all --reckless availability >/tmp/drop16.log 2>&1; fi
+          rm -rf frozen_source cogsci16/.pytest_cache cogsci16/src/cogsci16.egg-info
+          rm -f /tmp/apt16.log /tmp/clone16.log /tmp/checkout16.log /tmp/datalad-get16.log /tmp/render-waveform-review16.log /tmp/commit16.log /tmp/push16.log /tmp/drop16.log
+          echo "Temporary source data cleanup attempted."
