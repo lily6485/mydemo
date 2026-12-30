@@ -41,6 +41,8 @@ jobs:
       - name: Clone and pin frozen OpenNeuro snapshot
         run: |
           set -euo pipefail
+          git config --global user.name "CogSci-16 public runner"
+          git config --global user.email "cogsci16-runner@users.noreply.github.com"
           if ! datalad clone https://github.com/OpenNeuroDatasets/ds003838.git frozen_source >/tmp/clone16.log 2>&1; then
             echo "Frozen dataset clone failed; sanitized diagnostic follows."
             tail -n 40 /tmp/clone16.log
