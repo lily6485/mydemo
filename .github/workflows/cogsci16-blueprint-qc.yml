@@ -293,6 +293,13 @@ jobs:
             test -s "$out/${participant}_waveform_review.json"
             test -s "$out/${participant}_raw_waveform_review.png"
             test -s "$out/${participant}_waveform_window.tsv"
+            if [[ "$participant" == "sub-096" ]]; then
+              test -s "$out/sub-096_P1_repeat_window.png"
+              test -s "$out/sub-096_P1_repeat_window.tsv"
+              test -s "$out/sub-096_POz_peak_window.png"
+              test -s "$out/sub-096_POz_peak_window.tsv"
+              echo "ADDITIONAL_SUB096_WINDOWS_VERIFIED=true"
+            fi
             echo "WAVEFORM_REVIEW_COMPLETED=$participant"
             datalad -C "$DATASET_ROOT" drop --reckless availability "$participant/eeg" >/dev/null 2>&1
           done
