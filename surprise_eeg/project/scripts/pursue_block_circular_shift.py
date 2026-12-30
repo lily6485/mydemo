@@ -371,14 +371,24 @@ def run_simulation(
     offset_chunk_files = []
     checkpoint_path = output_dir / ".pursue_circular_shift_checkpoint.pkl"
     output_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint_columns = [
+        "subject", "candidate_block_index_from_digit1_runs",
+        "candidate_task_trial_index", "included_primary",
+        "CzPz_mean_300_600_uV", *PREDICTORS,
+    ]
+    raw_fingerprint = hashlib.sha256(
+        pd.util.hash_pandas_object(raw[checkpoint_columns], index=True).values.tobytes()
+    ).hexdigest()
     start_iteration = 1
     if checkpoint_path.exists():
         with checkpoint_path.open("rb") as handle:
             checkpoint = pickle.load(handle)
         if checkpoint.get("seed") != seed or checkpoint.get("reps") != reps:
             raise ValueError("Checkpoint seed/reps do not match this formal run")
-        if checkpoint.get("raw_rows") != len(raw) or checkpoint.get("raw_subjects") != int(raw.subject.nunique()):
-            raise ValueError("Checkpoint cohort dimensions do not match current input")
+        if (checkpoint.get("raw_rows") != len(raw)
+                or checkpoint.get("raw_subjects") != int(raw.subject.nunique())
+                or checkpoint.get("raw_fingerprint") != raw_fingerprint):
+            raise ValueError("Checkpoint cohort fingerprint/dimensions do not match current input")
         simulation_rows = checkpoint["simulation_rows"]
         offset_audit = checkpoint["offset_audit"]
         offset_chunk_files = checkpoint.get("offset_chunk_files", [])
@@ -401,6 +411,7 @@ def run_simulation(
         payload = {
             "seed": seed, "reps": reps, "raw_rows": len(raw),
             "raw_subjects": int(raw.subject.nunique()),
+            "raw_fingerprint": raw_fingerprint,
             "next_iteration": next_iteration,
             "rng_state": rng.bit_generator.state,
             "simulation_rows": simulation_rows,
