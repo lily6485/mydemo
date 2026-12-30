@@ -14,6 +14,38 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
+      - name: Verify private repository access without printing its contents
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/CogSci-16
+          ref: main
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Check external data-source reachability
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import socket, urllib.request
+          hosts = ["s3.amazonaws.com", "github.com", "openneuro.org"]
+          for host in hosts:
+              try:
+                  addresses = sorted({item[4][0] for item in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)})
+                  print(f"DNS_{host.replace('.', '_').upper()}=OK ({len(addresses)} addresses)")
+              except Exception as exc:
+                  print(f"DNS_{host.replace('.', '_').upper()}=FAILED ({type(exc).__name__})")
+          url = "https://s3.amazonaws.com/openneuro.org/"
+          try:
+              req = urllib.request.Request(url, method="HEAD")
+              with urllib.request.urlopen(req, timeout=15) as response:
+                  print(f"OPENNEURO_S3_HTTP={response.status}")
+          except Exception as exc:
+              code = getattr(exc, "code", None)
+              print(f"OPENNEURO_S3_HTTP={'HTTP_'+str(code) if code else type(exc).__name__}")
+          PY
+
       - name: Report actual runner resources
         shell: bash
         run: |
