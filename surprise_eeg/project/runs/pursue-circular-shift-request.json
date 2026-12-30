@@ -37,5 +37,8 @@
     "persistence": "GitHub Actions cache unique per run, with prefix restore across later workflow runs; explicit save step after compute even on failure when runner remains available",
     "block_offset_streaming": "write every 25 replicates to compressed chunks to avoid holding 2.7M audit rows in memory; assemble final gzip TSV after all replicates"
   },
-  "memory_optimization_note": "Repeated per-fold pandas string/object materialization removed; categories and codes computed once per family, then fold-specific coding selected with integer arrays. Shared sparse base and on-demand train/test matrices retained. Exact fold design parity-tested against frozen dense make_pursue_nuisance. 47 unit tests and real two-subject smoke validation run 52654214735 passed."
+  "memory_optimization_note": "Repeated per-fold pandas string/object materialization removed; categories and codes computed once per family, then fold-specific coding selected with integer arrays. Shared sparse base and on-demand train/test matrices retained. Exact fold design parity-tested against frozen dense make_pursue_nuisance. 47 unit tests and real two-subject smoke validation run 52654214735 passed.",
+  "resume_after_run": 52654448632,
+  "resume_checkpoint_replicates_completed": 1225,
+  "resume_checkpoint_note": "The preceding GitHub Actions run reached the 6-hour hosted-job timeout after completing replicate 1225/2000. It saved the resumable cache successfully (key pursue-circular-shift-52654448632). Continue from the cached atomic checkpoint using the existing prefix restore; preserve seed, raw cohort fingerprint, and all frozen protocol rules. Do not restart from replicate 1."
 }
