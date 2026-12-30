@@ -71,4 +71,4 @@ jobs:
           git -C upstream-amica checkout --detach 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
       - name: Recreate migrated source and compile only (never execute AMICA)
         run: |
-          python scripts/preflight_amica_sub096_build.py --upstream-source-dir upstream-amica
+          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python scripts/preflight_amica_sub096_build.py --upstream-source-dir upstream-amica
