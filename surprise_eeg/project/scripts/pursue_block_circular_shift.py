@@ -553,7 +553,7 @@ def run_simulation(
         "iteration_records": len(sims),
         "expected_iteration_records": expected_records,
         "offset_audit_records": len(offset_audit),
-        "block_offset_records": len(offset_rows),
+        "block_offset_records": reps * len(block_shift_plan),
         "files": [
             "pursue_circular_shift_iteration_records.tsv.gz",
             "pursue_circular_shift_null_summary.tsv",
