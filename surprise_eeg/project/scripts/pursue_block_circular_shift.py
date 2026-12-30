@@ -188,18 +188,20 @@ def make_pursue_nuisance_sparse(
         levels = sorted(tr_values.unique().tolist())
         tr_codes = pd.Categorical(tr_values, categories=levels).codes
         te_codes = pd.Categorical(te_values, categories=levels).codes
-        for level_index, level in enumerate(levels[1:], start=1):
-            tr_rows = np.flatnonzero(tr_codes == level_index)
-            te_rows = np.flatnonzero(te_codes == level_index)
-            train_parts.append(sparse.csr_matrix(
-                (np.ones(len(tr_rows)), (tr_rows, np.zeros(len(tr_rows), dtype=int))),
-                shape=(len(train), 1), dtype=np.float64,
-            ))
-            test_parts.append(sparse.csr_matrix(
-                (np.ones(len(te_rows)), (te_rows, np.zeros(len(te_rows), dtype=int))),
-                shape=(len(test), 1), dtype=np.float64,
-            ))
-            columns.append(f"{name}_{level}")
+        tr_rows = np.flatnonzero(tr_codes > 0)
+        tr_cols = tr_codes[tr_rows] - 1
+        te_rows = np.flatnonzero(te_codes > 0)
+        te_cols = te_codes[te_rows] - 1
+        n_dummy = max(0, len(levels) - 1)
+        train_parts.append(sparse.csr_matrix(
+            (np.ones(len(tr_rows)), (tr_rows, tr_cols)),
+            shape=(len(train), n_dummy), dtype=np.float64,
+        ))
+        test_parts.append(sparse.csr_matrix(
+            (np.ones(len(te_rows)), (te_rows, te_cols)),
+            shape=(len(test), n_dummy), dtype=np.float64,
+        ))
+        columns.extend(f"{name}_{level}" for level in levels[1:])
 
     rt_train = pd.to_numeric(train["rt_s"], errors="coerce")
     rt_test = pd.to_numeric(test["rt_s"], errors="coerce")
