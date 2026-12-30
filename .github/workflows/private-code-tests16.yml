@@ -1,0 +1,93 @@
+name: Private code tests on public runner 16
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/private-code-tests16.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest16:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out private CogSci-16 source
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/CogSci-16
+          ref: main
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies quietly
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet --disable-pip-version-check -e "private-source[dev]" >/tmp/install16.log 2>&1
+
+      - name: Run private test suite and capture output privately
+        id: test16
+        shell: bash
+        run: |
+          set +e
+          python -m pytest -q private-source/tests > /tmp/pytest16.log 2>&1
+          code=$?
+          set -e
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          summary="$(grep -E '([0-9]+ passed|[0-9]+ failed|[0-9]+ error|no tests ran)' /tmp/pytest16.log | tail -n 1 || true)"
+          if [[ -z "$summary" ]]; then summary="No pytest summary line was produced."; fi
+          printf '%s\n' "$summary" > /tmp/pytest_summary16.txt
+          echo "Private pytest execution finished; detailed output is stored only in the private repository."
+          echo "PYTEST_EXIT_CODE=$code"
+          echo "PYTEST_SUMMARY_AVAILABLE=$([[ "$summary" != "No pytest summary line was produced." ]] && echo yes || echo no)"
+          if [[ "$code" -ne 0 ]]; then exit "$code"; fi
+
+      - name: Persist test report and full log to private repository
+        if: always()
+        shell: bash
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          TEST_EXIT_CODE: ${{ steps.test16.outputs.exit_code }}
+          SOURCE_SHA: ${{ github.sha }}
+          PUBLIC_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p private-source/reports/code_validation16
+          cp /tmp/pytest16.log private-source/reports/code_validation16/pytest.log 2>/dev/null || true
+          summary="Test step did not produce an exit code."
+          if [[ -f /tmp/pytest_summary16.txt ]]; then summary="$(cat /tmp/pytest_summary16.txt)"; fi
+          {
+            echo "# Code validation 16"
+            echo
+            echo "- Runner repository: lily6485/mydemo"
+            echo "- Private source repository: lily6485/CogSci-16"
+            echo "- Source commit: `$SOURCE_SHA`"
+            echo "- Public runner run ID: `$PUBLIC_RUN_ID`"
+            echo "- Pytest exit code: ${TEST_EXIT_CODE:-not available}"
+            echo "- Summary: $summary"
+            echo
+            echo "Full pytest output is in [pytest.log](pytest.log)."
+            echo
+            echo "This is code-test output only; no EEG processing or AMICA experiment was run."
+          } > private-source/reports/code_validation16/README.md
+          git -C private-source config user.name "github-actions[bot]"
+          git -C private-source config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C private-source add reports/code_validation16/README.md reports/code_validation16/pytest.log
+          if git -C private-source diff --cached --quiet; then
+            echo "Private report unchanged; no commit needed."
+          else
+            git -C private-source remote set-url origin "https://x-access-token:${PRIVATE_REPO_TOKEN}@github.com/lily6485/CogSci-16.git"
+            git -C private-source commit -m "Store public-runner code validation 16"
+            git -C private-source push origin HEAD:main >/dev/null 2>&1
+            echo "Private test report persisted."
+          fi
