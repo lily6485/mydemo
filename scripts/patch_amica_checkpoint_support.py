@@ -110,9 +110,6 @@ def patch_source(
      case('segment_end_iter')
         read(tmparg,'(i12)') segment_end_iter
         print *, 'segment_end_iter = ', segment_end_iter; call flush(6)
-     case('restore_only')
-        read(tmparg,'(i12)') restore_only
-        print *, 'restore_only = ', restore_only; call flush(6)
      case('resume_numeigs')
         read(tmparg,'(i12)') numeigs
         print *, 'resume_numeigs = ', numeigs; call flush(6)
@@ -148,6 +145,14 @@ def patch_source(
         print *, 'resume_sldet = ', resume_sldet; call flush(6)
 """
     text = replace_once(text, anchor, addition, "parser continuation arguments")
+    if restore_only:
+        parser_anchor = """        print *, 'segment_end_iter = ', segment_end_iter; call flush(6)
+"""
+        parser_addition = parser_anchor + """     case('restore_only')
+        read(tmparg,'(i12)') restore_only
+        print *, 'restore_only = ', restore_only; call flush(6)
+"""
+        text = replace_once(text, parser_anchor, parser_addition, "restore-only parser argument")
 
     # Broadcast the global iteration coordinates and optimizer counters.
     anchor = "call MPI_BCAST(max_iter,1,MPI_INTEGER,0,seg_comm,ierr)\n"
