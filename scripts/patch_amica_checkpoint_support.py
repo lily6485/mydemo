@@ -312,18 +312,7 @@ do
       exit
    end if
 """
-    addition = """! Restore RNG only after all model, component-map, and block initialization.
-if (resume_iter > 0 .and. myrank == 0) then
-   call restore_checkpoint_rng
-end if
-call MPI_BARRIER(MPI_COMM_WORLD, ierr)
-
-if (restore_only == 1) then
-   if (resume_iter > 0 .and. myrank == 0) call restore_checkpoint_rng
-   call MPI_BARRIER(MPI_COMM_WORLD, ierr)
-end if
-
-!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+    addition = """!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 if (segment_end_iter <= 0) segment_end_iter = max_iter
 if (resume_iter < 0 .or. resume_iter >= segment_end_iter .or. segment_end_iter > max_iter) then
    print *, 'ERROR: invalid resume/segment iteration range'; call flush(6)
@@ -345,7 +334,11 @@ do
         loop_anchor = """do
    if (iter > max_iter .or. iter > segment_end_iter) then
 """
-        loop_replacement = """do
+        loop_replacement = """if (restore_only == 1) then
+   if (resume_iter > 0 .and. myrank == 0) call restore_checkpoint_rng
+   call MPI_BARRIER(MPI_COMM_WORLD, ierr)
+end if
+do
    if (restore_only == 1) then
       if (myrank == 0) then
          print *, 'RESTORE_ONLY_ZERO_ITERATIONS'; call flush(6)
