@@ -86,6 +86,7 @@ jobs:
               length_key = next((keys[k] for k in ("nsamples", "lengthsamples", "samples", "runlength", "duration samples") if k in keys), None)
               if not channel_key or not start_key or (not end_key and not length_key):
                   print("STOP: unrecognized constant-run table schema; no rows exported.")
+                  print("NON-SENSITIVE_SCHEMA_FIELDS:", repr(original_fields))
                   sys.exit(5)
 
               fields = original_fields + ["participant", "review_scope"]
