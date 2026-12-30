@@ -1,10 +1,6 @@
 name: AMICA sub-096 stage 5 exact-state continuation
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/amica-sub096-stage5.yml
   workflow_dispatch:
 
 permissions:
@@ -34,7 +30,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lily6485/mydemo
-          ref: 04007ba88a0a97cae0b878aa9939135e2c71b1bf
+          ref: a1b232e61914fb801afd4c5ab43220571f9219cd
           path: checkpoint-tooling
       - name: Check out exact historical preprocessing implementation
         uses: actions/checkout@v4
