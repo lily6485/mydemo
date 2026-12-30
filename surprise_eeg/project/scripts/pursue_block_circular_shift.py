@@ -158,6 +158,77 @@ def circular_shift_predictors(
     return shifted, offsets
 
 
+def make_pursue_nuisance_sparse(
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    *,
+    include_same_category: bool,
+) -> tuple[sparse.csr_matrix, sparse.csr_matrix, float, list[str]]:
+    """Sparse, exactly train-coded counterpart of make_pursue_nuisance.
+
+    Avoids materializing dense n_trials-by-dummy_columns arrays for every
+    held-out participant. Category order follows pandas get_dummies' sorted
+    object-category order; test-only levels are ignored, as in reindex.
+    """
+    categorical = ["target_status", "physical_category_index", "block"]
+    missing = [c for c in categorical + ["rt_s"] if c not in train or c not in test]
+    if missing:
+        raise ValueError(f"Missing PURSUE nuisance columns: {missing}")
+
+    train_parts = [sparse.csr_matrix(
+        np.ones((len(train), 1), dtype=np.float64)
+    )]
+    test_parts = [sparse.csr_matrix(
+        np.ones((len(test), 1), dtype=np.float64)
+    )]
+    columns = ["intercept"]
+    for name in categorical:
+        tr_values = train[name].astype(str)
+        te_values = test[name].astype(str)
+        levels = sorted(tr_values.unique().tolist())
+        tr_codes = pd.Categorical(tr_values, categories=levels).codes
+        te_codes = pd.Categorical(te_values, categories=levels).codes
+        for level_index, level in enumerate(levels[1:], start=1):
+            tr_rows = np.flatnonzero(tr_codes == level_index)
+            te_rows = np.flatnonzero(te_codes == level_index)
+            train_parts.append(sparse.csr_matrix(
+                (np.ones(len(tr_rows)), (tr_rows, np.zeros(len(tr_rows), dtype=int))),
+                shape=(len(train), 1), dtype=np.float64,
+            ))
+            test_parts.append(sparse.csr_matrix(
+                (np.ones(len(te_rows)), (te_rows, np.zeros(len(te_rows), dtype=int))),
+                shape=(len(test), 1), dtype=np.float64,
+            ))
+            columns.append(f"{name}_{level}")
+
+    rt_train = pd.to_numeric(train["rt_s"], errors="coerce")
+    rt_test = pd.to_numeric(test["rt_s"], errors="coerce")
+    rt_median = float(rt_train.median()) if rt_train.notna().any() else 0.0
+    tr_rt = rt_train.fillna(rt_median).to_numpy(float)
+    te_rt = rt_test.fillna(rt_median).to_numpy(float)
+    train_parts.append(sparse.csr_matrix(tr_rt.reshape(-1, 1)))
+    test_parts.append(sparse.csr_matrix(te_rt.reshape(-1, 1)))
+    columns.append("rt_s")
+
+    if include_same_category:
+        tr_same = pd.to_numeric(
+            train["same_category_as_previous"], errors="coerce"
+        ).fillna(0).to_numpy(float)
+        te_same = pd.to_numeric(
+            test["same_category_as_previous"], errors="coerce"
+        ).fillna(0).to_numpy(float)
+        train_parts.append(sparse.csr_matrix(tr_same.reshape(-1, 1)))
+        test_parts.append(sparse.csr_matrix(te_same.reshape(-1, 1)))
+        columns.append("same_category_as_previous")
+
+    return (
+        sparse.hstack(train_parts, format="csr", dtype=np.float64),
+        sparse.hstack(test_parts, format="csr", dtype=np.float64),
+        rt_median,
+        columns,
+    )
+
+
 def build_family_context(
     data: pd.DataFrame, family: str, min_subjects: int
 ) -> dict:
@@ -186,14 +257,13 @@ def build_family_context(
         test_mask = d["subject"].astype(str).eq(subject).to_numpy()
         train_mask = ~test_mask
         train_d, test_d = d.loc[train_mask], d.loc[test_mask]
-        Ntr, Nte, rt_median, columns = make_pursue_nuisance(
+        # Build categorical nuisance coding directly in CSR form. Calling
+        # the frozen dense helper and converting afterwards creates enormous
+        # transient arrays across 270 LOSO folds before memory can be reclaimed.
+        Ntr, Nte, rt_median, columns = make_purse_nuisance_sparse(
             train_d, test_d,
             include_same_category=spec["include_same_category_nuisance"],
         )
-        # The nuisance matrix is mostly one-hot dummy coding. Keep it sparse
-        # across all LOSO folds instead of retaining dense train/test arrays.
-        Ntr = sparse.csr_matrix(Ntr, dtype=np.float64)
-        Nte = sparse.csr_matrix(Nte, dtype=np.float64)
         ytr = train_d["y"].to_numpy(float)
         yte = test_d["y"].to_numpy(float)
         target_tr = train_d["target"].to_numpy(bool)
