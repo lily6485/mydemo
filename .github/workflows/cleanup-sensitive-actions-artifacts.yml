@@ -1,10 +1,6 @@
 name: Cleanup sensitive historical Actions data
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/cleanup-sensitive-actions-artifacts.yml"
   workflow_dispatch:
 
 permissions:
@@ -29,8 +25,8 @@ jobs:
                 github.rest.actions.listWorkflowRunArtifacts,
                 { owner: context.repo.owner, repo: context.repo.repo, run_id: target.run_id, per_page: 100 }
               );
-              if (artifacts.length !== target.expected) {
-                core.setFailed(`Unexpected artifact count for historical run ${target.run_id}: ${artifacts.length}`);
+              if (artifacts.length > target.expected) {
+                core.setFailed(`Unexpectedly high artifact count for historical run ${target.run_id}: ${artifacts.length}`);
                 return;
               }
               for (const artifact of artifacts) {
@@ -48,13 +44,16 @@ jobs:
                 core.setFailed(`Artifact verification failed for historical run ${target.run_id}`);
                 return;
               }
-              await github.rest.actions.deleteWorkflowRunLogs({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                run_id: target.run_id,
-              });
+              try {
+                await github.rest.actions.deleteWorkflowRunLogs({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  run_id: target.run_id,
+                });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
               core.info(`Historical run ${target.run_id}: ${artifacts.length} artifacts deleted; logs deletion requested.`);
             }
             core.info("Sensitive historical Actions artifact cleanup verified.");
 
-# Trigger cleanup workflow on the next main-branch push.
