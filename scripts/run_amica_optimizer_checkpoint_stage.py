@@ -87,13 +87,54 @@ def choose_checkpoint_patch_profile(
     """Select only a source patch whose exact files match the archived checkpoint."""
     if expected_hashes is None:
         return "current"
-    for profile in ("current", "legacy"):
+    for profile in ("current", "legacy", "legacy_counter_migrated"):
         if candidate_hashes.get(profile) == expected_hashes:
             return profile
     raise ValueError(
         "No supported AMICA source-patch profile exactly matches the checkpoint "
         f"fingerprint; candidates={candidate_hashes}, expected={expected_hashes}"
     )
+
+
+def prepare_patched_source_profiles(
+    upstream_source_dir: Path, build_dir: Path, seed: int
+) -> tuple[dict[str, Path], dict[str, dict[str, str]]]:
+    """Build fingerprints for current, exact legacy, and counter-only migrated patches."""
+    source_files = (
+        "amica17.f90", "amica17_header.f90", "funmod2.f90", "vrda_gnu_compat.f90"
+    )
+    variants = {
+        "current": (True, True),
+        "legacy": (False, False),
+        "legacy_counter_migrated": (False, True),
+    }
+    candidate_dirs: dict[str, Path] = {}
+    candidate_hashes: dict[str, dict[str, str]] = {}
+    for profile, (terminal_fix, counter_fix) in variants.items():
+        candidate_dir = build_dir / f"patched-amica-source-{profile}"
+        apply_patch(
+            upstream_source_dir, candidate_dir,
+            terminal_iteration_checkpoint_fix=terminal_fix,
+            likelihood_counter_fix=counter_fix,
+        )
+        patch_initial_random_seed(candidate_dir, seed)
+        write_gnu_vector_math_compat(candidate_dir)
+        candidate_dirs[profile] = candidate_dir
+        candidate_hashes[profile] = {
+            name: sha256(candidate_dir / name)
+            for name in source_files if (candidate_dir / name).is_file()
+        }
+    # The migration profile is permitted to differ from legacy only at the
+    # exact min_dll counter block; every other patched source byte must match.
+    old_text = (candidate_dirs["legacy"] / "amica17.f90").read_text(encoding="utf-8")
+    new_text = (candidate_dirs["legacy_counter_migrated"] / "amica17.f90").read_text(encoding="utf-8")
+    from scripts.patch_amica_checkpoint_support import patch_likelihood_increment_counter
+    if patch_likelihood_increment_counter(old_text) != new_text:
+        raise ValueError("Legacy checkpoint migration source differs outside the LL counter patch")
+    for name in source_files:
+        if name != "amica17.f90" and candidate_hashes["legacy"][name] != candidate_hashes["legacy_counter_migrated"][name]:
+            raise ValueError(f"Legacy migration unexpectedly changes source module {name}")
+    return candidate_dirs, candidate_hashes
 
 
 def prepare_patched_source(
@@ -103,28 +144,9 @@ def prepare_patched_source(
     expected_hashes: dict[str, str] | None,
 ) -> tuple[Path, dict[str, str], str]:
     """Recreate the exact source patch used by a checkpoint before compiling."""
-    source_files = (
-        "amica17.f90", "amica17_header.f90", "funmod2.f90", "vrda_gnu_compat.f90"
+    candidate_dirs, candidate_hashes = prepare_patched_source_profiles(
+        upstream_source_dir, build_dir, seed
     )
-    candidate_hashes: dict[str, dict[str, str]] = {}
-    candidate_dirs: dict[str, Path] = {}
-    profiles = (("current", True), ("legacy", False)) if expected_hashes is not None else (("current", True),)
-    for profile, terminal_fix in profiles:
-        candidate_dir = build_dir / f"patched-amica-source-{profile}"
-        apply_patch(
-            upstream_source_dir,
-            candidate_dir,
-            terminal_iteration_checkpoint_fix=terminal_fix,
-        )
-        patch_initial_random_seed(candidate_dir, seed)
-        write_gnu_vector_math_compat(candidate_dir)
-        hashes = {
-            name: sha256(candidate_dir / name)
-            for name in source_files
-            if (candidate_dir / name).is_file()
-        }
-        candidate_hashes[profile] = hashes
-        candidate_dirs[profile] = candidate_dir
     selected = choose_checkpoint_patch_profile(expected_hashes, candidate_hashes)
     return candidate_dirs[selected], candidate_hashes[selected], selected
 
