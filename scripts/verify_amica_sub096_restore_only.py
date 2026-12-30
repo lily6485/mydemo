@@ -247,8 +247,10 @@ end if
         "rng_state_byte_identical": True,
         "component_mapping_byte_identical": True,
         "build_environment_matched": True,
-        "test_only_source_diff": ["amica17.f90: one pre-loop zero-iteration guard",
-                                  "amica17_header.f90: one restore_only control variable"],
+        "test_only_source_diff": [
+            "amica17.f90: restore_only parameter parser, MPI broadcast, final pre-loop RNG reapplication, and zero-iteration guard",
+            "amica17_header.f90: one restore_only control variable",
+        ],
         "amica_binary_executed": True,
         "optimizer_update_executed": False,
         "component_review_packet_created": False,
