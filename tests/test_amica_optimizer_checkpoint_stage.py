@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+import numpy as np
 
 from scripts.patch_amica_checkpoint_support import patch_likelihood_increment_counter
 from scripts.run_amica_optimizer_checkpoint_stage import (
@@ -287,8 +288,8 @@ def _make_legacy_migration_fixture(root: Path):
         "".join(f"{key} {value}\\n" for key, value in state.items()), encoding="ascii"
     )
     (root / "checkpoint_rng_state.txt").write_text("2\\n123\\n-456\\n", encoding="ascii")
-    ll = np.array([-1.0, -0.99999999995, -0.99999999994, -0.99999999993,
-                   -1.0001, 0.0], dtype="<f8")
+    ll = np.array([-1.0, -0.99999999995, -0.99999999994, -1.0001,
+                   0.0, 0.0], dtype="<f8")
     ll.tofile(root / "LL")
     names = ("A", "W", "S", "mean", "c", "gm", "alpha", "mu", "sbeta", "rho", "comp_list")
     for name in names:
@@ -335,7 +336,7 @@ def test_legacy_checkpoint_migration_changes_only_counter_and_audit_metadata(tmp
     source = tmp_path / "legacy"
     destination = tmp_path / "migrated"
     legacy_hashes, old_state, _ = _make_legacy_migration_fixture(source)
-    migrated_hashes = dict(legacy_hashes, amica17_f90_migrated="f" * 64)
+    migrated_hashes = dict(legacy_hashes, **{"amica17.f90": "f" * 64})
     audit = migrate_legacy_likelihood_checkpoint(
         source, destination, participant_id="sub-096", input_sha="e" * 64,
         total_cap=6, legacy_source_hashes=legacy_hashes,
