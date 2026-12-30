@@ -242,19 +242,19 @@ def test_resume_restore_log_rejects_missing_exact_state_restore():
 
 
 def test_negative_likelihood_increment_does_not_count_as_small_improvement():
-    source = """          if (use_min_dll) then
-              if ((LL(iter) - LL(iter-1)) < min_dll) then
-                  numincs = numincs + 1
-                  if (numincs > maxincs) then
-                     leave = .true.
-                     print *, 'Exiting because likelihood increasing by less than ', min_dll, ' for more than ', maxincs, ' iterations ...'
-                     write(20,"(a,e13.5,a,i6,a)") 'Exiting because likelihood increasing by less than ', min_dll, ' for more than ', maxincs, &
-                          ' iterations ...'
-                 end if
-              else
-                 numincs = 0
-              end if 
-          end if
+    source = """         if (use_min_dll) then
+             if ((LL(iter) - LL(iter-1)) < min_dll) then
+                 numincs = numincs + 1
+                 if (numincs > maxincs) then
+                    leave = .true.
+                    print *, 'Exiting because likelihood increasing by less than ', min_dll, ' for more than ', maxincs, ' iterations ...'
+                    write(20,"(a,e13.5,a,i6,a)") 'Exiting because likelihood increasing by less than ', min_dll, ' for more than ', maxincs, &
+                         ' iterations ...'
+                end if
+             else
+                numincs = 0
+             end if 
+         end if
 """
     patched = patch_likelihood_increment_counter(source)
     assert "(LL(iter) - LL(iter-1)) >= dble(0.0)" in patched
