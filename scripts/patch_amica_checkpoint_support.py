@@ -23,7 +23,7 @@ def patch_header(text: str) -> str:
     anchor = "integer :: numdecs = 0, maxdecs = 5, numrestarts = 0, maxrestarts = 3, restartiter = 10, histstep = 10\ninteger :: numincs = 0, maxincs = 5\n"
     addition = anchor + (
         "integer :: resume_iter = 0, segment_end_iter = 0, last_completed_iter = 0\n"
-        "integer :: resume_numeigs = 0\n"
+        "integer :: resume_numeigs = 0, restore_only = 0\n"
         "double precision :: resume_sldet = 0.0\n"
     )
     return replace_once(text, anchor, addition, "header checkpoint counters")
@@ -94,6 +94,7 @@ def patch_likelihood_increment_counter(text: str) -> str:
 def patch_source(
     text: str, *, terminal_iteration_checkpoint_fix: bool = True,
     likelihood_counter_fix: bool = True,
+    restore_only: bool = False,
 ) -> str:
     # Parse continuation coordinates/counters and restore mutable optimizer
     # scalars separately from the original parameter-file defaults.
@@ -107,6 +108,9 @@ def patch_source(
      case('segment_end_iter')
         read(tmparg,'(i12)') segment_end_iter
         print *, 'segment_end_iter = ', segment_end_iter; call flush(6)
+     case('restore_only')
+        read(tmparg,'(i12)') restore_only
+        print *, 'restore_only = ', restore_only; call flush(6)
      case('resume_numeigs')
         read(tmparg,'(i12)') numeigs
         print *, 'resume_numeigs = ', numeigs; call flush(6)
@@ -148,6 +152,7 @@ def patch_source(
     addition = anchor + (
         "call MPI_BCAST(resume_iter,1,MPI_INTEGER,0,seg_comm,ierr)\n"
         "call MPI_BCAST(segment_end_iter,1,MPI_INTEGER,0,seg_comm,ierr)\n"
+        "call MPI_BCAST(restore_only,1,MPI_INTEGER,0,seg_comm,ierr)\n"
         "call MPI_BCAST(numeigs,1,MPI_INTEGER,0,seg_comm,ierr)\n"
         "call MPI_BCAST(numdecs,1,MPI_INTEGER,0,seg_comm,ierr)\n"
         "call MPI_BCAST(numincs,1,MPI_INTEGER,0,seg_comm,ierr)\n"
@@ -314,6 +319,20 @@ do
    end if
 """
     text = replace_once(text, anchor, addition, "global iteration loop")
+    if restore_only:
+        loop_anchor = """do
+   if (iter > max_iter .or. iter > segment_end_iter) then
+"""
+        loop_replacement = """do
+   if (restore_only == 1) then
+      if (myrank == 0) then
+         print *, 'RESTORE_ONLY_ZERO_ITERATIONS'; call flush(6)
+      end if
+      exit
+   end if
+   if (iter > max_iter .or. iter > segment_end_iter) then
+"""
+        text = replace_once(text, loop_anchor, loop_replacement, "restore-only zero-iteration guard")
     if likelihood_counter_fix:
         text = patch_likelihood_increment_counter(text)
     if terminal_iteration_checkpoint_fix:
@@ -455,6 +474,7 @@ def apply_patch(
     *,
     terminal_iteration_checkpoint_fix: bool = True,
     likelihood_counter_fix: bool = True,
+    restore_only: bool = False,
 ) -> None:
     source_dir = source_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
