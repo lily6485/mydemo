@@ -31,7 +31,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.patch_amica_checkpoint_support import apply_patch, patch_rng_restore_at_optimizer_boundary
+from scripts.patch_amica_checkpoint_support import apply_patch, patch_leave_iteration, patch_rng_restore_at_optimizer_boundary
 from scripts.run_amica_binary_stage import (
     AMICA_COMMIT,
     DATASET_COMMIT,
@@ -838,6 +838,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     # Keep the archived source-profile fingerprint intact for migration checks,
     # then re-apply the saved RNG after all model/block initialization.
     patch_rng_restore_at_optimizer_boundary(patched_source)
+    terminal_iteration_checkpoint_fix_applied = patch_profile == "legacy_counter_migrated"
+    if terminal_iteration_checkpoint_fix_applied:
+        source_path = patched_source / "amica17.f90"
+        source_path.write_text(
+            patch_leave_iteration(source_path.read_text(encoding="utf-8")),
+            encoding="utf-8",
+        )
     runtime_source_hashes = {
         name: sha256(patched_source / name) for name in patched_source_hashes
     }
@@ -1059,6 +1066,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "build_packages": build_info["build_packages"],
         "patched_source_sha256": patched_source_hashes,
         "runtime_source_sha256": runtime_source_hashes,
+        "terminal_iteration_checkpoint_fix_applied": terminal_iteration_checkpoint_fix_applied,
         "stop_reason": stop_reason,
         "convergence_criteria_met": converged,
         "fit_usable_for_component_review": False,
