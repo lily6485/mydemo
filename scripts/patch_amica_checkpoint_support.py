@@ -159,7 +159,7 @@ def patch_source(
     addition = anchor + (
         "call MPI_BCAST(resume_iter,1,MPI_INTEGER,0,seg_comm,ierr)\n"
         "call MPI_BCAST(segment_end_iter,1,MPI_INTEGER,0,seg_comm,ierr)\n"
-        "call MPI_BCAST(restore_only,1,MPI_INTEGER,0,seg_comm,ierr)\n"
+
         "call MPI_BCAST(numeigs,1,MPI_INTEGER,0,seg_comm,ierr)\n"
         "call MPI_BCAST(numdecs,1,MPI_INTEGER,0,seg_comm,ierr)\n"
         "call MPI_BCAST(numincs,1,MPI_INTEGER,0,seg_comm,ierr)\n"
@@ -167,6 +167,10 @@ def patch_source(
         "call MPI_BCAST(numrej,1,MPI_INTEGER,0,seg_comm,ierr)\n"
     )
     text = replace_once(text, anchor, addition, "MPI broadcast continuation state")
+    if restore_only:
+        broadcast_anchor = "call MPI_BCAST(segment_end_iter,1,MPI_INTEGER,0,seg_comm,ierr)\n"
+        broadcast_addition = broadcast_anchor + "call MPI_BCAST(restore_only,1,MPI_INTEGER,0,seg_comm,ierr)\n"
+        text = replace_once(text, broadcast_anchor, broadcast_addition, "restore-only MPI broadcast")
 
     # The upstream load_sphere branch skips the allocation of Stmp2, but
     # shared code immediately uses it to compute the pseudoinverse of S. Allocate
