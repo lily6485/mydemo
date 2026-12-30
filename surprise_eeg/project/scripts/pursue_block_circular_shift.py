@@ -625,7 +625,19 @@ def verify_checkpoint_compatibility(
                     "delta_vs_baseline_nontarget",
                     "n_subjects_delta_vs_baseline_nontarget",
                 }
-                if legacy_nontarget_field and not np.isfinite(float(b)) and np.isfinite(float(a)):
+                if (
+                    field == "delta_vs_baseline_nontarget"
+                    and not np.isfinite(float(b)) and np.isfinite(float(a))
+                ):
+                    continue
+                if (
+                    field == "n_subjects_delta_vs_baseline_nontarget"
+                    and isinstance(a, (int, np.integer))
+                    and isinstance(b, (int, np.integer))
+                    and int(b) >= int(a)
+                ):
+                    # Legacy checkpoints counted empty-mask NaN folds as subjects.
+                    # The complete replay below verifies and repairs this count.
                     continue
                 if isinstance(a, (int, np.integer)) and isinstance(b, (int, np.integer)):
                     matched = int(a) == int(b)
