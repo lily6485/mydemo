@@ -143,9 +143,22 @@ def main() -> int:
    end if
 """
     require(restore_main.count(guard) == 1, "Restore-only guard is missing or duplicated")
-    require(restore_main.replace(guard, "", 1) ==
-            (base_source / "amica17.f90").read_text(),
-            "Restore-only main-source diff exceeds the exact loop guard")
+    restore_main = restore_main.replace(guard, "", 1)
+    final_rng_reset = """if (restore_only == 1) then
+   if (resume_iter > 0 .and. myrank == 0) call restore_checkpoint_rng
+   call MPI_BARRIER(MPI_COMM_WORLD, ierr)
+end if
+"""
+    parser_addition = """     case('restore_only')
+        read(tmparg,'(i12)') restore_only
+        print *, 'restore_only = ', restore_only; call flush(6)
+"""
+    broadcast_addition = "call MPI_BCAST(restore_only,1,MPI_INTEGER,0,seg_comm,ierr)\n"
+    for extra, label in ((final_rng_reset, "final RNG reset"), (parser_addition, "parser control"), (broadcast_addition, "MPI control")):
+        require(restore_main.count(extra) == 1, f"Restore-only {label} is missing or duplicated")
+        restore_main = restore_main.replace(extra, "", 1)
+    require(restore_main == (base_source / "amica17.f90").read_text(),
+            "Restore-only main-source diff exceeds the declared control additions")
     restore_header = (restore_source / "amica17_header.f90").read_text()
     base_header = (base_source / "amica17_header.f90").read_text()
     require(restore_header.replace(", restore_only = 0", "", 1) == base_header,
