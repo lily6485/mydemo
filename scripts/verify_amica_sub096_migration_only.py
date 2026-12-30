@@ -110,8 +110,8 @@ def verify(args: argparse.Namespace) -> dict:
                 raise ValueError(f"Optimizer state changed outside numincs: {key}")
         old_state_text = (staged / "checkpoint_state.txt").read_text(encoding="ascii")
         new_state_text = (migrated / "checkpoint_state.txt").read_text(encoding="ascii")
-        normalized_old = __import__("re").sub(r"(?m)^(numincs\\s+)\\S+", r"\\g<1><COUNTER>", old_state_text)
-        normalized_new = __import__("re").sub(r"(?m)^(numincs\\s+)\\S+", r"\\g<1><COUNTER>", new_state_text)
+        normalized_old = __import__("re").sub(r"(?m)^(numincs[ \\t]+)[^ \\t\\r\\n]+", r"\\g<1><COUNTER>", old_state_text)
+        normalized_new = __import__("re").sub(r"(?m)^(numincs[ \\t]+)[^ \\t\\r\\n]+", r"\\g<1><COUNTER>", new_state_text)
         if normalized_old != normalized_new:
             raise ValueError("Checkpoint state text changed beyond the numincs token")
 
