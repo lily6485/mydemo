@@ -51,12 +51,17 @@ jobs:
                   artifact_id: artifact.id,
                 });
               }
-              const remaining = await github.paginate(
-                github.rest.actions.listWorkflowRunArtifacts,
-                { owner: context.repo.owner, repo: context.repo.repo, run_id: target.run_id, per_page: 100 }
-              );
+              let remaining = [];
+              for (let attempt = 0; attempt < 8; attempt++) {
+                await new Promise(resolve => setTimeout(resolve, 1500));
+                remaining = await github.paginate(
+                  github.rest.actions.listWorkflowRunArtifacts,
+                  { owner: context.repo.owner, repo: context.repo.repo, run_id: target.run_id, per_page: 100 }
+                );
+                if (remaining.length === 0) break;
+              }
               if (remaining.length !== 0) {
-                core.setFailed(`Artifact verification failed for historical run ${target.run_id}`);
+                core.setFailed(`Artifact verification failed for historical run ${target.run_id}: ${remaining.length} remain after retries`);
                 return;
               }
               try {
