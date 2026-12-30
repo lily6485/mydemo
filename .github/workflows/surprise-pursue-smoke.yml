@@ -2,7 +2,7 @@ name: PURSUE independent EEG smoke test (common 17 channels)
 
 on:
   push:
-    branches: [compute/surprise-eeg-pursue]
+    branches: [compute/pursue-loso-checkpoint-opt]
     paths:
       - "surprise_eeg/project/**"
       - ".github/workflows/surprise-pursue-smoke.yml"
