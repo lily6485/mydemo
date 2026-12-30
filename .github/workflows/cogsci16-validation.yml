@@ -180,6 +180,8 @@ jobs:
             mkdir -p reports/validation
             cp ../collected/pytest/pytest.log reports/validation/public-runner-pytest.log
           fi
+          # Compress large constant-run tables to stay below GitHub's 100 MB per-file limit.
+          find reports/raw_qc -type f -name "continuous_raw_constant_runs.tsv" -exec gzip -9 {} \;
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f reports/raw_qc reports/validation
