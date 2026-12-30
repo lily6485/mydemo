@@ -53,6 +53,7 @@ jobs:
           sudo apt-get install -y \
             gfortran=4:15.2.0-5ubuntu1 \
             libopenblas0-pthread=0.3.32+ds-5 \
+            libopenblas-pthread-dev=0.3.32+ds-5 \
             libopenmpi40=5.0.10-1 \
             binutils=2.46-3ubuntu2.1 \
             libopenmpi-dev openmpi-bin
