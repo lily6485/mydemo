@@ -1,6 +1,11 @@
 name: CogSci-16 remaining-cohort full-rate raw EEG QC
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/cohort-raw-qc.yml"
   workflow_dispatch:
 
 permissions:
@@ -86,7 +91,7 @@ jobs:
         with:
           repository: lily6485/CogSci-16
           ref: main
-          token: ${{ secrets.TOKEN }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           path: cogsci16
 
       - name: Set up Python
