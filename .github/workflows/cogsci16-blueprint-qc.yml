@@ -238,3 +238,111 @@ jobs:
           test ! -e "$QC_ROOT"
           test ! -e "$RUNNER_TEMP/private-cogsci16"
           echo "TEMPORARY_PARTICIPANT_DATA_REMOVED=true"
+
+  targeted-waveform-review:
+    if: github.event_name == 'push' && contains(toJson(github.event.head_commit.modified), 'runs/cogsci16-waveform-review-request.json')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: public-runner
+      - uses: actions/checkout@v4
+        with:
+          repository: lily6485/CogSci-16
+          ref: analysis/raw-waveform-review
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: cogsci16
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+      - name: Install isolated diagnostic dependencies
+        working-directory: cogsci16
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y git-annex=10.20251029-1ubuntu1 gpg-agent
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install datalad==1.8.0 numpy==2.4.6 scipy==1.17.1 mne==1.13.2 pandas==2.3.3 matplotlib==3.10.8
+          python -m pip install -e .
+          python -m pip check
+          python -m compileall -q scripts
+      - name: Fetch and inspect only the four CogSci-16 participants
+        working-directory: cogsci16
+        env:
+          DATASET_ROOT: ${{ runner.temp }}/cogsci16-ds003838
+          REVIEW_ROOT: ${{ runner.temp }}/cogsci16-waveform-review
+        run: |
+          set -euo pipefail
+          mkdir -p "$REVIEW_ROOT"
+          git config --global user.name "CogSci-16 waveform review"
+          git config --global user.email "research-bot@example.invalid"
+          datalad clone https://github.com/OpenNeuroDatasets/ds003838.git "$DATASET_ROOT"
+          git -C "$DATASET_ROOT" checkout 2b2929557878cbd1278c7ef5281f6f875b74152a
+          test "$(git -C "$DATASET_ROOT" describe --tags --exact-match)" = "1.0.6"
+          for participant in sub-067 sub-091 sub-079 sub-096; do
+            set_file="$participant/eeg/${participant}_task-memory_eeg.set"
+            channels="$participant/eeg/${participant}_task-memory_channels.tsv"
+            datalad -C "$DATASET_ROOT" get "$set_file" "$channels"
+            out="$REVIEW_ROOT/$participant"
+            mkdir -p "$out"
+            if ! python scripts/inspect_raw_qc_anomalies.py --participant "$participant" --raw-set "$DATASET_ROOT/$set_file" --channels "$DATASET_ROOT/$channels" --output-dir "$out" > "$out/command.log" 2>&1; then
+              cat "$out/command.log"
+              exit 1
+            fi
+            test -s "$out/${participant}_waveform_review.json"
+            test -s "$out/${participant}_raw_waveform_review.png"
+            test -s "$out/${participant}_waveform_window.tsv"
+            echo "WAVEFORM_REVIEW_COMPLETED=$participant"
+            datalad -C "$DATASET_ROOT" drop --reckless availability "$participant/eeg" >/dev/null 2>&1
+          done
+          python - "$REVIEW_ROOT" <<'PY'
+          import csv,json,pathlib,sys
+          root=pathlib.Path(sys.argv[1]); rows=[]
+          for p in ("sub-067","sub-091","sub-079","sub-096"):
+              d=json.loads((root/p/f"{p}_waveform_review.json").read_text())
+              longest=max(d["repeated_value_runs"],key=lambda x:x["longest_equal_adjacent_pairs"],default={})
+              rows.append({"participant_id":p,"peak_channel":d["global_peak"]["channel"],"peak_abs_uV":d["global_peak"]["abs_uV"],"peak_time_seconds":d["global_peak"]["time_seconds"],"longest_repeat_channel":longest.get("channel",""),"longest_repeat_pairs":longest.get("longest_equal_adjacent_pairs",0),"window_start_seconds":d["plotted_window"]["start_seconds"],"window_stop_seconds":d["plotted_window"]["stop_seconds"],"automatic_exclusion":False})
+          with (root/"waveform_review_cohort_summary.tsv").open("w",newline="") as f:
+              w=csv.DictWriter(f,fieldnames=list(rows[0]),delimiter="\\t"); w.writeheader(); w.writerows(rows)
+          PY
+      - name: Archive derived materials in private CogSci-16
+        env:
+          TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          REVIEW_ROOT: ${{ runner.temp }}/cogsci16-waveform-review
+        run: |
+          set -euo pipefail
+          git clone --quiet --single-branch --branch main "https://x-access-token:$TOKEN@github.com/lily6485/CogSci-16.git" "$RUNNER_TEMP/private-cogsci16"
+          cd "$RUNNER_TEMP/private-cogsci16"
+          branch="results/raw-waveform-review-$GITHUB_RUN_ID"
+          git switch -c "$branch"
+          dest="reports/raw_waveform_review/public-runner-run-$GITHUB_RUN_ID"
+          mkdir -p "$dest"
+          cp -R "$REVIEW_ROOT/." "$dest/"
+          python - "$dest/provenance.json" <<'PY'
+          import json,os,pathlib,subprocess,sys
+          d={"execution_repository":"lily6485/mydemo","workflow_run_id":int(os.environ["GITHUB_RUN_ID"]),"workflow_commit":os.environ["GITHUB_SHA"],"private_analysis_repository":"lily6485/CogSci-16","analysis_code_commit":subprocess.check_output(["git","-C","../cogsci16","rev-parse","HEAD"],text=True).strip(),"dataset":"OpenNeuro ds003838 v1.0.6","dataset_git_commit":"2b2929557878cbd1278c7ef5281f6f875b74152a","participants":["sub-067","sub-091","sub-079","sub-096"],"raw_eeg_transferred":False,"automatic_participant_exclusion":False,"amica_run":False}
+          pathlib.Path(sys.argv[1]).write_text(json.dumps(d,indent=2)+"\\n")
+          PY
+          git config user.name "CogSci-16 waveform review"
+          git config user.email "research-bot@example.invalid"
+          git add -f "$dest"
+          git commit -m "Archive CogSci-16 raw waveform review"
+          commit="$(git rev-parse HEAD)"
+          git push origin "HEAD:refs/heads/$branch"
+          test "$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')" = "$commit"
+          echo "PRIVATE_WAVEFORM_ARCHIVE_VERIFIED=true"
+          echo "PRIVATE_WAVEFORM_ARCHIVE_BRANCH=$branch"
+          echo "PRIVATE_WAVEFORM_ARCHIVE_COMMIT=$commit"
+      - name: Remove temporary data
+        if: always()
+        env:
+          DATASET_ROOT: ${{ runner.temp }}/cogsci16-ds003838
+          REVIEW_ROOT: ${{ runner.temp }}/cogsci16-waveform-review
+        run: |
+          set -euo pipefail
+          if [[ -d "$DATASET_ROOT" ]]; then datalad -C "$DATASET_ROOT" drop --what all --reckless availability >/dev/null 2>&1 || true; fi
+          chmod -R u+rwX "$DATASET_ROOT" "$REVIEW_ROOT" "$RUNNER_TEMP/private-cogsci16" 2>/dev/null || true
+          rm -rf "$DATASET_ROOT" "$REVIEW_ROOT" "$RUNNER_TEMP/private-cogsci16"
+          test ! -e "$DATASET_ROOT" && test ! -e "$REVIEW_ROOT" && test ! -e "$RUNNER_TEMP/private-cogsci16"
+          echo "TEMPORARY_RAW_AND_WORKING_DATA_REMOVED=true"
