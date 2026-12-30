@@ -9,7 +9,9 @@ on:
       - "scripts/patch_amica_checkpoint_support.py"
       - "scripts/run_amica_optimizer_checkpoint_stage.py"
       - "tests/test_amica_optimizer_checkpoint_stage.py"
+      - "scripts/preflight_amica_sub096_build.py"
       - ".github/workflows/amica-checkpoint-unit-tests.yml"
+      - ".github/workflows/amica-sub096-build-preflight.yml"
 
 permissions:
   contents: read
@@ -29,3 +31,33 @@ jobs:
         run: python -m pip install --upgrade pip numpy pytest
       - name: Run checkpoint unit tests (no AMICA execution)
         run: python -m pytest -q tests/test_amica_optimizer_checkpoint_stage.py
+
+  sub096-build-only-preflight:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out checkpoint tooling
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Python build dependency
+        run: python -m pip install --upgrade pip numpy
+      - name: Verify pinned runner and compiler tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ImageOS=${ImageOS:-unset}"
+          echo "ImageVersion=${ImageVersion:-unset}"
+          mpifort --version | head -n 1
+          for package in gfortran libopenblas0-pthread libopenmpi40 binutils; do
+            dpkg-query -W -f="${Package}=${Version}\\n" "$package"
+          done
+      - name: Fetch pinned upstream AMICA source
+        run: |
+          git clone --filter=blob:none https://github.com/sccn/amica.git upstream-amica
+          git -C upstream-amica checkout --detach 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+      - name: Recreate migrated source and compile only (never execute AMICA)
+        run: |
+          python scripts/preflight_amica_sub096_build.py --upstream-source-dir upstream-amica
