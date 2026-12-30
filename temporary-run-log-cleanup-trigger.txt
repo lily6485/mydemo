@@ -1,0 +1,1 @@
+Run one-time cleanup of temporary extraction logs.
