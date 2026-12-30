@@ -23,6 +23,6 @@
   },
   "automatic_exclusion": false,
   "run_amica": false,
-  "request_revision": 3,
+  "request_revision": 4,
   "note": "Dedicated CogSci-16 workflow job; raw waveform review only."
 }
