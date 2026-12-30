@@ -1,0 +1,48 @@
+name: CogSci-16 public-runner validation
+
+on:
+  push:
+    branches:
+      - compute/cogsci16-blueprint-qc
+    paths:
+      - ".github/workflows/cogsci16-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout public runner harness
+        uses: actions/checkout@v4
+      - name: Checkout private CogSci-16 source
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/CogSci-16
+          ref: analysis/raw-waveform-review
+          token: ${{ secrets.COGSCI16_TOKEN }}
+          path: cogsci16
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install project and test dependencies
+        working-directory: cogsci16
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[analysis,dev]"
+          python -m pip check
+      - name: Run complete test suite
+        working-directory: cogsci16
+        run: |
+          set -o pipefail
+          pytest -vv 2>&1 | tee "$RUNNER_TEMP/pytest.log"
+      - name: Upload pytest log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cogsci16-pytest-log
+          path: ${{ runner.temp }}/pytest.log
+          if-no-files-found: warn
