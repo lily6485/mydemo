@@ -27,5 +27,13 @@
     "block_offset_records": 10,
     "checks": "unit tests, complete-block shift ordering, fold-specific nuisance parity, cached positional shift parity"
   },
-  "formal_dispatch_note": "Formal 2000-replicate run authorized after successful smoke validation; execute only in public repository."
+  "formal_dispatch_note": "Formal 2000-replicate run authorized after successful smoke validation; execute only in public repository.",
+  "optimization_branch": "compute/pursue-loso-checkpoint-opt",
+  "optimization_commit": "cf598bcde2429556ceddc8103df1849c73b80b6f",
+  "optimization": {
+    "solver": "Frisch-Waugh-Lovell reduction to 2x2 residualized predictor systems",
+    "checkpoint_interval_replicates": 25,
+    "checkpoint_state": "atomic pickle including RNG state, replicate/model rows, and full block offset audit; resume validates seed, reps, cohort rows and subjects",
+    "formal_run_started": false
+  }
 }
