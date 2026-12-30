@@ -293,6 +293,11 @@ jobs:
             test -s "$out/${participant}_waveform_review.json"
             test -s "$out/${participant}_raw_waveform_review.png"
             test -s "$out/${participant}_waveform_window.tsv"
+            for context in beginning middle end; do
+              test -s "$out/${participant}_${context}_context.png"
+              test -s "$out/${participant}_${context}_context.tsv"
+            done
+            echo "THREE_POINT_CONTEXT_WINDOWS_VERIFIED=$participant"
             if [[ "$participant" == "sub-096" ]]; then
               test -s "$out/sub-096_P1_repeat_window.png"
               test -s "$out/sub-096_P1_repeat_window.tsv"
