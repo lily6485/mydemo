@@ -22,7 +22,7 @@ jobs:
         with:
           repository: lily6485/CogSci-16
           ref: main
-          token: ${{ secrets.TOKEN }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           path: cogsci16
       - name: Set up Python
         uses: actions/setup-python@v5
