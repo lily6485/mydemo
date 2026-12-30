@@ -15,6 +15,7 @@ from scripts.pursue_block_circular_shift import (
     FAMILIES,
     METRICS,
     make_pursue_nuisance_sparse,
+    materialize_fold_nuisance,
 )
 
 
@@ -177,6 +178,31 @@ def slow_reference(data, family):
         g = frame[frame.model.eq(model)]
         out[model] = {name: float(g[name].mean()) for name in METRICS}
     return out
+
+
+@pytest.mark.parametrize("family", ["target_status", "physical_category"])
+def test_compact_fold_nuisance_matches_frozen_dense_builder(family):
+    raw = make_raw(n_subjects=3)
+    included = raw[parse_bool_series(raw.included_primary)].copy()
+    included["physical_category_index"] = pd.to_numeric(
+        included.physical_category_index, errors="coerce"
+    )
+    included = included[included.physical_category_index.notna()].copy()
+    context = build_family_context(included, family, min_subjects=2)
+    spec = FAMILIES[family]
+    for fold in context["folds"]:
+        train = context["data"].iloc[fold["train_idx"]]
+        test = context["data"].iloc[fold["test_idx"]]
+        expected_tr, expected_te, expected_median, expected_columns = make_pursue_nuisance(
+            train, test,
+            include_same_category=spec["include_same_category_nuisance"],
+        )
+        actual_tr, actual_te = materialize_fold_nuisance(context, fold)
+        np.testing.assert_array_equal(actual_tr.toarray(), expected_tr)
+        np.testing.assert_array_equal(actual_te.toarray(), expected_te)
+        assert fold["rt_median"] == expected_median
+        assert fold["columns"] == expected_columns
+        assert "Ntr" not in fold and "Nte" not in fold
 
 
 @pytest.mark.parametrize("family", ["target_status", "physical_category"])
