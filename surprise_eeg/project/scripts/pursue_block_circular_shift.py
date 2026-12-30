@@ -478,6 +478,20 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
         non = ~target
         baseline_pred = fold["predictions"][:, baseline_idx]
         null_pred = fold["null_prediction"]
+        if fold is per_subject[0] or fold is per_subject[1] or fold is per_subject[2]:
+            print("BASELINE_FOLD_DIAGNOSTIC " + json.dumps({
+                "family": context["family"],
+                "subject": str(fold["subject"]),
+                "y_shape": list(np.shape(y)),
+                "target_dtype": str(np.asarray(target).dtype),
+                "target_n": int(np.asarray(target, dtype=bool).sum()),
+                "nontarget_n": int(np.asarray(non, dtype=bool).sum()),
+                "y_finite_n": int(np.isfinite(y).sum()),
+                "baseline_prediction_finite_n": int(np.isfinite(baseline_pred).sum()),
+                "baseline_prediction_n": int(len(baseline_pred)),
+                "baseline_mse_nontarget": metric(y, baseline_pred, non),
+                "baseline_mse_all": metric(y, baseline_pred),
+            }, ensure_ascii=False), flush=True)
         for mi, model in enumerate(models):
             pred = fold["predictions"][:, mi]
             if not np.isfinite(pred).all():
@@ -494,6 +508,14 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
             values_by_model[model]["improvement_vs_null_all"].append(
                 metric(y, null_pred) - metric(y, pred)
             )
+    print("BASELINE_METRIC_AGGREGATE " + json.dumps({
+        "family": context["family"],
+        "baseline": FAMILIES[context["family"]]["baseline"],
+        "metric_lengths": {name: len(values_by_model[FAMILIES[context["family"]]["baseline"]][name]) for name in metric_names},
+        "metric_finite": {name: int(np.isfinite(np.asarray(values_by_model[FAMILIES[context["family"]]["baseline"]][name], dtype=float)).sum()) for name in metric_names},
+        "metric_nan": {name: int(np.isnan(np.asarray(values_by_model[FAMILIES[context["family"]]["baseline"]][name], dtype=float)).sum()) for name in metric_names},
+        "metric_samples": {name: [float(x) for x in values_by_model[FAMILIES[context["family"]]["baseline"]][name][:3]] for name in metric_names},
+    }, ensure_ascii=False), flush=True)
     rows = []
     for model in models:
         row = {
