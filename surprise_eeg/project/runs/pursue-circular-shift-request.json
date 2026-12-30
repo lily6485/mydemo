@@ -7,7 +7,7 @@
   "source_dataset_commit": "e23b1711983de2561c7dc40cc2736ed346a8d651",
   "compute_repository": "lily6485/mydemo",
   "compute_branch": "compute/surprise-eeg-pursue",
-  "implementation_commit": "d3c087aacd18bbc22822646e273f39efb5175c96",
+  "implementation_commit": "b339e52a92fc7e4c62978237dfabbf5a5d20abdc",
   "workflow": ".github/workflows/pursue-circular-shift-full.yml",
   "protocol": "Rotate all 15 frozen candidate predictor columns jointly by independent uniform nonzero circular offsets 1..39 within each original participant x 40-trial block; rotate complete raw blocks before applying included_primary; keep outcomes, trial identities and nuisance variables fixed; evaluate frozen candidate families using LOSO.",
   "expected_complete_subjects": 270,
@@ -27,8 +27,8 @@
     "block_offset_records": 10,
     "checks": "Unit tests passed including checkpoint compatibility tests (row-order invariance and rejection of changed outcomes); two real participant preprocessing; one complete-block circular-shift replicate; report and streamed block-offset output validation"
   },
-  "formal_dispatch_note": "The 2,000/2,000 replicates completed and checkpoint cache was saved in run 52705822530, but summary stopped because target_status/inter_event_interval/delta_vs_baseline_nontarget was non-estimable. Resume from the saved 2000-replicate checkpoint; do not rerun replicates. The follow-up adds diagnostics for observed/null finite counts and target-status composition to identify the estimability issue. Keep seed 20261229 and frozen protocol.",
-  "optimization_commit": "d3c087aacd18bbc22822646e273f39efb5175c96",
+  "formal_dispatch_note": "The 2000 completed replicates were resumed from cache but summary failed because baseline delta_vs_baseline_nontarget was NaN for every replicate. Full cohort had 39808 non-target trials; this is now instrumented with first-three-fold target/non-target counts, finite outcome/prediction counts, direct baseline MSE, and aggregate baseline metric finite/NaN counts. Resume 2000 checkpoint only; no rerunning replicates.",
+  "optimization_commit": "b339e52a92fc7e4c62978237dfabbf5a5d20abdc",
   "optimization": {
     "solver": "Frisch-Waugh-Lovell reduction to 2x2 residualized predictor systems; fold-specific nuisance Gram inverse replaces retained nuisance pseudoinverse; parity against frozen fit_fold at rtol=atol=1e-8",
     "memory": "One shared cohort-level CSR nuisance base per family; cache categorical integer codes once, avoid per-fold pandas astype(str)/DataFrame copies, and select train-fold dummy columns from integer codes. Store only fold indices and small Gram/sufficient statistics; materialize Ntr/Nte for the active fold only. Log context progress and peak RSS per 25 folds.",
@@ -38,7 +38,7 @@
     "block_offset_streaming": "write every 25 replicates to compressed chunks to avoid holding 2.7M audit rows in memory; assemble final gzip TSV after all replicates"
   },
   "memory_optimization_note": "Fold-specific nuisance context now remains below 1 GB RSS during full-cohort context construction; direct sparse coding avoids dense dummy expansion. Exact numerical checkpoint compatibility probes guard resumes when row-order-sensitive hashes differ. 47+ unit tests and real two-subject smoke validation run 52705405690 passed.",
-  "resume_after_run": 52705822530,
+  "resume_after_run": 52747047880,
   "resume_checkpoint_replicates_completed": 2000,
   "resume_checkpoint_note": "The preceding GitHub Actions run reached the 6-hour hosted-job timeout after completing replicate 1225/2000. It saved the resumable cache successfully (key pursue-circular-shift-52654448632). Continue from the cached atomic checkpoint using the existing prefix restore; preserve seed, raw cohort fingerprint, and all frozen protocol rules. Do not restart from replicate 1.",
   "diagnostic_followup_after_run": 52705822530
