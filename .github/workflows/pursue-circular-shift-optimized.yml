@@ -79,6 +79,7 @@ jobs:
           },indent=2))
           PY
       - name: Restore/save resumable circular-shift checkpoint
+        id: restore-circular-cache
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/pursue_circular_shift/
@@ -125,7 +126,7 @@ jobs:
             exit "$status"
           fi
       - name: Persist resumable checkpoint even if compute step fails
-        if: always()
+        if: always() && steps.restore-circular-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/pursue_circular_shift/
