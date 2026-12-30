@@ -82,6 +82,8 @@ jobs:
       - name: Clone and pin frozen OpenNeuro snapshot
         run: |
           set -o pipefail
+          git config --global user.name "CogSci-16 public runner"
+          git config --global user.email "cogsci16-runner@users.noreply.github.com"
           datalad clone https://github.com/OpenNeuroDatasets/ds003838.git frozen_source 2>&1 | tee "reports/raw_qc/${{ matrix.subject }}/clone.log"
           git -C frozen_source checkout 2b2929557878cbd1278c7ef5281f6f875b74152a
           test "$(git -C frozen_source rev-parse HEAD)" = "2b2929557878cbd1278c7ef5281f6f875b74152a"
@@ -180,7 +182,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add reports/raw_qc reports/validation
+          git add -f reports/raw_qc reports/validation
           if git diff --cached --quiet; then
             echo "No report changes to commit."
             exit 0
