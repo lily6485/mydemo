@@ -215,7 +215,7 @@ jobs:
           done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          find reports/raw_qc -type f -name "continuous_raw_constant_runs.tsv" -exec gzip -9 {} \\\;
+          find reports/raw_qc -type f -name "continuous_raw_constant_runs.tsv" -exec gzip -9 {} \;
           git add -f reports/raw_qc
           if git diff --cached --quiet; then
             echo "No QC report files were produced."
