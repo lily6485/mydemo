@@ -46,7 +46,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          python -m pytest -q private-source/tests > /tmp/pytest16.log 2>&1
+          python -m pytest -q -o addopts='' private-source/tests > /tmp/pytest16.log 2>&1
           code=$?
           set -e
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
