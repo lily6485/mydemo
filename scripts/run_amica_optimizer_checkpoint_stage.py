@@ -312,6 +312,175 @@ def parse_checkpoint_state(path: Path) -> dict[str, str]:
     return state
 
 
+
+def recompute_min_dll_counter(ll: np.ndarray, completed: int, min_dll: float) -> int:
+    """Recompute AMICA's consecutive small, non-negative LL-increment counter."""
+    if completed < 2 or completed > ll.size or not math.isfinite(min_dll) or min_dll <= 0:
+        raise ValueError("Invalid LL history length or min_dll threshold for migration")
+    prefix = np.asarray(ll[:completed], dtype=np.float64)
+    if not np.isfinite(prefix).all() or np.any(prefix == 0.0):
+        raise ValueError("Cannot migrate checkpoint with damaged LL history")
+    counter = 0
+    for delta in np.diff(prefix):
+        if 0.0 <= float(delta) < min_dll:
+            counter += 1
+        else:
+            counter = 0
+    return counter
+
+
+def migrate_legacy_likelihood_checkpoint(
+    source: Path,
+    destination: Path,
+    *,
+    participant_id: str,
+    input_sha: str,
+    total_cap: int,
+    legacy_source_hashes: dict[str, str],
+    migrated_source_hashes: dict[str, str],
+) -> dict[str, Any]:
+    """Copy and reclassify only a verified legacy false min_dll stop.
+
+    The source checkpoint is never modified. The destination changes only the
+    numincs state field, convergence classification, and migration/audit
+    metadata. Model arrays, LL history, optimizer scalars other than numincs,
+    and Fortran RNG bytes must remain identical.
+    """
+    if destination.exists():
+        raise FileExistsError(f"Refusing to overwrite migration destination: {destination}")
+    summary_path = source / "amica_stage_summary.json"
+    if not summary_path.is_file():
+        raise FileNotFoundError("Legacy checkpoint lacks amica_stage_summary.json")
+    original_summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    required = {
+        "participant_id": participant_id,
+        "dataset_git_commit": DATASET_COMMIT,
+        "upstream_amica_commit": AMICA_COMMIT,
+        "full_recording": True,
+        "amica_input_sha256": input_sha,
+        "optimizer_checkpoint_mode": "exact_state_v1",
+        "optimizer_checkpoint_version": 1,
+        "total_iteration_cap": total_cap,
+        "checkpoint_patch_profile": "legacy",
+        "convergence_criteria_met": True,
+        "stop_reason": "likelihood_increment_threshold",
+        "legacy_terminal_iteration_reconciled": True,
+    }
+    for key, expected in required.items():
+        if original_summary.get(key) != expected:
+            raise ValueError(f"Legacy migration provenance mismatch: {key}")
+    if original_summary.get("patched_source_sha256") != legacy_source_hashes:
+        raise ValueError("Legacy migration refused: original patched-source SHA-256 fingerprint mismatch")
+
+    manifest_path = source / "sha256_manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError("Legacy checkpoint lacks SHA-256 manifest")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for name, digest in manifest.items():
+        path = source / name
+        if not path.is_file() or sha256(path) != digest:
+            raise ValueError(f"Legacy checkpoint SHA-256 validation failed for {name}")
+
+    state_path = source / "checkpoint_state.txt"
+    rng_path = source / "checkpoint_rng_state.txt"
+    if not state_path.is_file() or not rng_path.is_file():
+        raise FileNotFoundError("Legacy checkpoint lacks optimizer or RNG state")
+    if sha256(state_path) != original_summary.get("checkpoint_state_sha256"):
+        raise ValueError("Legacy checkpoint state does not match its archived SHA-256")
+    if sha256(rng_path) != original_summary.get("checkpoint_rng_state_sha256"):
+        raise ValueError("Legacy checkpoint RNG state does not match its archived SHA-256")
+    state = parse_checkpoint_state(state_path)
+    completed = int(state["completed_iter"])
+    if completed != int(original_summary.get("optimizer_iteration_end", -1)):
+        raise ValueError("Legacy migration iteration does not match archived summary")
+    if completed != int(original_summary.get("cumulative_stage_iteration_count", -1)):
+        raise ValueError("Legacy migration iteration does not match cumulative stage count")
+    ll_path = source / "LL"
+    if not ll_path.is_file() or ll_path.stat().st_size != total_cap * 8:
+        raise ValueError("Legacy checkpoint LL history has unexpected length")
+    ll = np.fromfile(ll_path, dtype="<f8")
+    if np.any(ll[completed:] != 0.0):
+        raise ValueError("Legacy checkpoint LL history has non-empty tail")
+    thresholds = original_summary.get("runtime_thresholds", {})
+    min_dll = float(thresholds.get("min dll", float("nan")))
+    recomputed = recompute_min_dll_counter(ll, completed, min_dll)
+    maxincs = 5  # Pinned AMICA 1.7 source: integer :: numincs = 0, maxincs = 5
+    old_numincs = int(state["numincs"])
+    if old_numincs <= maxincs:
+        raise ValueError("Legacy checkpoint does not contain the expected threshold-stop counter")
+    if recomputed > maxincs:
+        raise ValueError(
+            "Recomputed LL history still satisfies the original min_dll stop condition; "
+            "refusing to reclassify convergence"
+        )
+
+    shutil.copytree(source, destination)
+    copied_state_path = destination / "checkpoint_state.txt"
+    state_text = copied_state_path.read_text(encoding="ascii")
+    updated_text, count = re.subn(
+        r"(?m)^(numincs\\s+)\\S+(\\s*)$",
+        rf"\\g<1>{recomputed}\\g<2>",
+        state_text,
+        count=1,
+    )
+    if count != 1:
+        raise ValueError("Cannot safely update exactly one numincs field in migration copy")
+    copied_state_path.write_text(updated_text, encoding="ascii")
+    new_state = parse_checkpoint_state(copied_state_path)
+    if any(new_state[key] != state[key] for key in CHECKPOINT_FIELDS if key != "numincs"):
+        raise ValueError("Migration changed optimizer state outside numincs")
+
+    audit = {
+        "schema": "amica-legacy-likelihood-counter-migration-v1",
+        "source_checkpoint_sha256_manifest": sha256(manifest_path),
+        "source_summary_sha256": sha256(summary_path),
+        "source_state_sha256": sha256(state_path),
+        "source_rng_sha256": sha256(rng_path),
+        "legacy_source_fingerprint_verified": True,
+        "source_patch_profile": "legacy",
+        "migrated_patch_profile": "legacy_counter_migrated",
+        "legacy_source_sha256": legacy_source_hashes,
+        "migrated_source_sha256": migrated_source_hashes,
+        "counter_rule": "count consecutive deltas where 0 <= LL[i]-LL[i-1] < min_dll; otherwise reset to 0",
+        "min_dll": min_dll,
+        "maxincs": maxincs,
+        "old_numincs": old_numincs,
+        "recomputed_numincs": recomputed,
+        "old_convergence_criteria_met": True,
+        "new_convergence_criteria_met": False,
+        "model_and_rng_files_preserved": True,
+    }
+    summary = original_summary
+    summary["optimizer_state_values"]["numincs"] = str(recomputed)
+    summary["checkpoint_state_sha256"] = sha256(copied_state_path)
+    summary["output_sha256"]["checkpoint_state.txt"] = sha256(copied_state_path)
+    summary["patched_source_sha256"] = migrated_source_hashes
+    summary["checkpoint_patch_profile"] = "legacy_counter_migrated"
+    summary["convergence_criteria_met"] = False
+    summary["fit_usable_for_component_review"] = False
+    summary["stop_reason"] = "legacy_likelihood_increment_false_positive_reclassified"
+    summary["checkpoint_migration"] = audit
+    (destination / "amica_stage_summary.json").write_text(
+        json.dumps(summary, indent=2) + "\\n", encoding="utf-8"
+    )
+    manifest["checkpoint_state.txt"] = sha256(copied_state_path)
+    (destination / "sha256_manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\\n", encoding="utf-8"
+    )
+    runtime_manifest_path = destination / "runtime_manifest.json"
+    if runtime_manifest_path.is_file():
+        runtime_manifest = json.loads(runtime_manifest_path.read_text(encoding="utf-8"))
+        runtime_manifest["patched_source_sha256"] = migrated_source_hashes
+        runtime_manifest["checkpoint_migration"] = audit
+        runtime_manifest_path.write_text(
+            json.dumps(runtime_manifest, indent=2) + "\\n", encoding="utf-8"
+        )
+    for name in ("A", "W", "S", "mean", "c", "gm", "alpha", "mu", "sbeta", "rho",
+                 "LL", "comp_list", "checkpoint_rng_state.txt"):
+        if sha256(source / name) != sha256(destination / name):
+            raise ValueError(f"Migration unexpectedly changed protected checkpoint file {name}")
+    return audit
+
 def parse_fortran_rng_state(path: Path) -> list[int]:
     """Read GNU Fortran DEFAULT INTEGER RNG words without changing their bit patterns."""
     rng_lines = path.read_text(encoding="ascii").splitlines()
