@@ -57,6 +57,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--upstream-source-dir", type=Path, required=True)
     p.add_argument("--checkpoint-dir", type=Path, required=True)
+    p.add_argument("--run-log", type=Path, required=True)
     p.add_argument("--fdt", type=Path, required=True)
     p.add_argument("--prep-json", type=Path, required=True)
     p.add_argument("--output-dir", type=Path, required=True)
@@ -65,7 +66,8 @@ def main() -> int:
     args = p.parse_args()
 
     upstream = args.upstream_source_dir.resolve()
-    original = args.checkpoint_dir.resolve()
+    original_checkout = args.checkpoint_dir.resolve()
+    run_log = args.run_log.resolve()
     fdt = args.fdt.resolve()
     out = args.output_dir.resolve()
     prep = json.loads(args.prep_json.read_text(encoding="utf-8"))
@@ -79,7 +81,17 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     build = out / "build"
     build.mkdir()
-    original_digest = tree_digest(original)
+    require(run_log.is_file() and sha256(run_log) == "ee03936ba16abea4627e5d81ab5347885c81bc5a4f01e91982155a6eab13ddeb",
+            "Archived AMICA run log does not match the checkpoint manifest")
+    original_digest = tree_digest(original_checkout)
+    staged = out / "staged-checkpoint"
+    shutil.copytree(original_checkout, staged)
+    shutil.copy2(run_log, staged / "amica_run.log")
+    manifest = json.loads((staged / "sha256_manifest.json").read_text())
+    for name, digest in manifest.items():
+        require((staged / name).is_file() and sha256(staged / name) == digest,
+                f"Staged checkpoint manifest mismatch: {name}")
+    original = staged
 
     original_summary = json.loads((original / "amica_stage_summary.json").read_text())
     require(original_summary.get("participant_id") == "sub-096", "Wrong participant checkpoint")
@@ -197,7 +209,7 @@ def main() -> int:
     require(int(restored_state["completed_iter"]) == start_iter,
             "Restore-only serialization changed completed_iter")
     require(int(restored_state["numincs"]) == 0, "Restored migrated counter is not zero")
-    require(tree_digest(original) == original_digest,
+    require(tree_digest(original_checkout) == original_digest,
             "Original checkpoint tree changed during restore-only validation")
 
     report = {
@@ -211,6 +223,7 @@ def main() -> int:
         "fdt_bytes": fdt.stat().st_size,
         "migration_audit": migration_audit,
         "original_checkpoint_unchanged": True,
+        "archived_run_log_sha256": sha256(run_log),
         "model_and_history_files_byte_identical": list(PROTECTED),
         "optimizer_state_fields_identical": True,
         "rng_state_byte_identical": True,
