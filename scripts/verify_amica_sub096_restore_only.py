@@ -24,7 +24,9 @@ from scripts.run_amica_optimizer_checkpoint_stage import (
     compile_checkpoint_binary,
     migrate_legacy_likelihood_checkpoint,
     parse_checkpoint_state,
+    patch_initial_random_seed,
     prepare_patched_source_profiles,
+    write_gnu_vector_math_compat,
     sha256,
     validate_legacy_checkpoint_build_environment,
     validate_prepared_input,
@@ -133,6 +135,8 @@ def main() -> int:
         likelihood_counter_fix=True,
         restore_only=True,
     )
+    patch_initial_random_seed(restore_source, int(original_summary["random_seed"]))
+    write_gnu_vector_math_compat(restore_source)
     base_source = profiles["legacy_counter_migrated"]
     restore_main = (restore_source / "amica17.f90").read_text()
     guard = """   if (restore_only == 1) then
