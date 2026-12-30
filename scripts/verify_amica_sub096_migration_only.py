@@ -15,7 +15,6 @@ import shutil
 import sys
 import tempfile
 
-import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -30,6 +29,7 @@ from scripts.run_amica_optimizer_checkpoint_stage import (
 
 PARTICIPANT = "sub-096"
 EXPECTED_LOG_SHA256 = "ee03936ba16abea4627e5d81ab5347885c81bc5a4f01e91982155a6eab13ddeb"
+EXPECTED_INPUT_SHA256 = "c6520e4f0cbb35eb787395fde0738f994bd8b15924c4450375b4ac02001ee973"
 PROTECTED = (
     "input.param", "amica_run.log", "LL", "checkpoint_rng_state.txt",
     "comp_list", *FLOAT_FILES[:-1],
@@ -63,6 +63,8 @@ def verify(args: argparse.Namespace) -> dict:
         raise ValueError("Checkpoint manifest does not pin the recovered run log")
     if summary.get("participant_id") != PARTICIPANT:
         raise ValueError("Unexpected participant in checkpoint summary")
+    if summary.get("amica_input_sha256") != EXPECTED_INPUT_SHA256:
+        raise ValueError("Prepared AMICA input fingerprint differs from the archived sub-096 input")
     seed = participant_seed(PARTICIPANT)
     if summary.get("random_seed") != seed:
         raise ValueError("Participant seed differs from archived checkpoint")
@@ -81,7 +83,7 @@ def verify(args: argparse.Namespace) -> dict:
             if not p.is_file() or sha256(p) != digest:
                 raise ValueError(f"Staged checkpoint manifest validation failed: {name}")
 
-        profiles, hashes = prepare_patched_source_profiles(
+        _, hashes = prepare_patched_source_profiles(
             upstream, work / "source-profiles", seed
         )
         legacy_hashes = hashes["legacy"]
@@ -91,7 +93,7 @@ def verify(args: argparse.Namespace) -> dict:
             staged,
             migrated,
             participant_id=PARTICIPANT,
-            input_sha=summary["amica_input_sha256"],
+            input_sha=EXPECTED_INPUT_SHA256,
             total_cap=int(summary["total_iteration_cap"]),
             legacy_source_hashes=legacy_hashes,
             migrated_source_hashes=hashes["legacy_counter_migrated"],
@@ -106,6 +108,12 @@ def verify(args: argparse.Namespace) -> dict:
         for key in old_state:
             if key != "numincs" and old_state[key] != new_state[key]:
                 raise ValueError(f"Optimizer state changed outside numincs: {key}")
+        old_state_text = (staged / "checkpoint_state.txt").read_text(encoding="ascii")
+        new_state_text = (migrated / "checkpoint_state.txt").read_text(encoding="ascii")
+        normalized_old = __import__("re").sub(r"(?m)^(numincs\\s+)\\S+", r"\\g<1><COUNTER>", old_state_text)
+        normalized_new = __import__("re").sub(r"(?m)^(numincs\\s+)\\S+", r"\\g<1><COUNTER>", new_state_text)
+        if normalized_old != normalized_new:
+            raise ValueError("Checkpoint state text changed beyond the numincs token")
 
         protected_checks = {}
         for name in PROTECTED:
