@@ -17,12 +17,14 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tempfile
 
+from patch_amica_checkpoint_support import patch_rng_restore_at_optimizer_boundary
 from run_amica_optimizer_checkpoint_stage import (
     AMICA_COMMIT,
     LEGACY_BUILD_PACKAGES,
     compile_checkpoint_binary,
     participant_seed,
     prepare_patched_source_profiles,
+    sha256,
     validate_legacy_checkpoint_build_environment,
 )
 
@@ -75,6 +77,9 @@ def main() -> int:
             )
         # The migration profile is constructed by changing only the LL counter
         # block; prepare_patched_source_profiles independently enforces this.
+        runtime_source = profiles["legacy_counter_migrated"]
+        patch_rng_restore_at_optimizer_boundary(runtime_source)
+        runtime_hashes = {name: sha256(runtime_source / name) for name in hashes["legacy_counter_migrated"]}
         env = os.environ.copy()
         env["OMP_NUM_THREADS"] = "4"
         env["OMP_DYNAMIC"] = "FALSE"
@@ -106,6 +111,7 @@ def main() -> int:
         "actual_build": build,
         "legacy_source_sha256": hashes["legacy"],
         "migrated_source_sha256": hashes["legacy_counter_migrated"],
+        "runtime_source_sha256": runtime_hashes,
         "checkpoint_files_read_or_modified": False,
         "checkpoint_model_and_rng_restore": "not exercised by this build-only gate; runtime validation remains mandatory",
     }
