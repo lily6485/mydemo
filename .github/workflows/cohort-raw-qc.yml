@@ -8,6 +8,10 @@ on:
       - ".github/workflows/cohort-raw-qc.yml"
   workflow_dispatch:
 
+concurrency:
+  group: cogsci16-cohort-raw-qc-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
