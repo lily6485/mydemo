@@ -24,5 +24,6 @@
   "automatic_exclusion": false,
   "run_amica": false,
   "request_revision": 5,
-  "note": "Retry after enabling MNE HDF5/Pymatreader support for MATLAB v7.3 .set files."
+  "note": "Retry after correcting the summary TSV delimiter; four participant waveform scripts completed in the previous run but archive was blocked at cohort summary creation.",
+  "revision": 6
 }
