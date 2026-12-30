@@ -1,6 +1,7 @@
 name: AMICA checkpoint unit tests
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - fix/amica-negative-ll-increment-counter
