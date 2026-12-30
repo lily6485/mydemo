@@ -621,10 +621,6 @@ def verify_checkpoint_compatibility(
                 # undefined empty-mask folds as subjects. Permit only this known
                 # nontarget-metric migration here; the full replay below verifies
                 # offsets and all unaffected metrics before repairing those fields.
-                legacy_nontarget_field = field in {
-                    "delta_vs_baseline_nontarget",
-                    "n_subjects_delta_vs_baseline_nontarget",
-                }
                 if (
                     field == "delta_vs_baseline_nontarget"
                     and not np.isfinite(float(b)) and np.isfinite(float(a))
