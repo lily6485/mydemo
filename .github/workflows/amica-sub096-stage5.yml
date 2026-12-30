@@ -222,8 +222,11 @@ jobs:
               assert sha256(stage / name) == digest, name
           # Original branch checkout must remain byte-identical.
           original_manifest = json.loads(Path("/tmp/sub096-stage5-work/original_checkpoint_manifest.json").read_text())
+          archived_original_log = Path("archive/results/preprocessing/amica-full-recording/sub-096/run-52527447391/amica_run.log")
           for name, digest in original_manifest.items():
-              assert sha256(original / name) == digest, name
+              original_file = archived_original_log if name == "amica_run.log" else original / name
+              assert original_file.is_file(), f"Original checkpoint file missing: {name} ({original_file})"
+              assert sha256(original_file) == digest, name
           assert summary["fit_usable_for_component_review"] is False
           assert summary["technical_gate_a_complete"] is False
           report = {
