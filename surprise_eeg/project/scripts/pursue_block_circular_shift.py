@@ -11,10 +11,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import pickle
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy import sparse
 
 from scripts.erp_core_model_cv import fit_fold, metric
 from scripts.pursue_loso_model_cv import (
@@ -156,15 +158,147 @@ def circular_shift_predictors(
     return shifted, offsets
 
 
+def make_pursue_nuisance_sparse(
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    *,
+    include_same_category: bool,
+) -> tuple[sparse.csr_matrix, sparse.csr_matrix, float, list[str]]:
+    """Sparse, exactly train-coded counterpart of make_pursue_nuisance.
+
+    Avoids materializing dense n_trials-by-dummy_columns arrays for every
+    held-out participant. Category order follows pandas get_dummies' sorted
+    object-category order; test-only levels are ignored, as in reindex.
+    """
+    categorical = ["target_status", "physical_category_index", "block"]
+    missing = [c for c in categorical + ["rt_s"] if c not in train or c not in test]
+    if missing:
+        raise ValueError(f"Missing PURSUE nuisance columns: {missing}")
+
+    train_parts = [sparse.csr_matrix(
+        np.ones((len(train), 1), dtype=np.float64)
+    )]
+    test_parts = [sparse.csr_matrix(
+        np.ones((len(test), 1), dtype=np.float64)
+    )]
+    columns = ["intercept"]
+    for name in categorical:
+        tr_values = train[name].astype(str)
+        te_values = test[name].astype(str)
+        levels = sorted(tr_values.unique().tolist())
+        tr_codes = pd.Categorical(tr_values, categories=levels).codes
+        te_codes = pd.Categorical(te_values, categories=levels).codes
+        tr_rows = np.flatnonzero(tr_codes > 0)
+        tr_cols = tr_codes[tr_rows] - 1
+        te_rows = np.flatnonzero(te_codes > 0)
+        te_cols = te_codes[te_rows] - 1
+        n_dummy = max(0, len(levels) - 1)
+        train_parts.append(sparse.csr_matrix(
+            (np.ones(len(tr_rows)), (tr_rows, tr_cols)),
+            shape=(len(train), n_dummy), dtype=np.float64,
+        ))
+        test_parts.append(sparse.csr_matrix(
+            (np.ones(len(te_rows)), (te_rows, te_cols)),
+            shape=(len(test), n_dummy), dtype=np.float64,
+        ))
+        columns.extend(f"{name}_{level}" for level in levels[1:])
+
+    rt_train = pd.to_numeric(train["rt_s"], errors="coerce")
+    rt_test = pd.to_numeric(test["rt_s"], errors="coerce")
+    rt_median = float(rt_train.median()) if rt_train.notna().any() else 0.0
+    tr_rt = rt_train.fillna(rt_median).to_numpy(float)
+    te_rt = rt_test.fillna(rt_median).to_numpy(float)
+    train_parts.append(sparse.csr_matrix(tr_rt.reshape(-1, 1)))
+    test_parts.append(sparse.csr_matrix(te_rt.reshape(-1, 1)))
+    columns.append("rt_s")
+
+    if include_same_category:
+        tr_same = pd.to_numeric(
+            train["same_category_as_previous"], errors="coerce"
+        ).fillna(0).to_numpy(float)
+        te_same = pd.to_numeric(
+            test["same_category_as_previous"], errors="coerce"
+        ).fillna(0).to_numpy(float)
+        train_parts.append(sparse.csr_matrix(tr_same.reshape(-1, 1)))
+        test_parts.append(sparse.csr_matrix(te_same.reshape(-1, 1)))
+        columns.append("same_category_as_previous")
+
+    return (
+        sparse.hstack(train_parts, format="csr", dtype=np.float64),
+        sparse.hstack(test_parts, format="csr", dtype=np.float64),
+        rt_median,
+        columns,
+    )
+
+
+def build_global_nuisance_base(
+    data: pd.DataFrame, *, include_same_category: bool
+) -> tuple[sparse.csr_matrix, dict[str, list[str]], dict[str, dict[str, int]], np.ndarray, np.ndarray]:
+    """Build one cohort-level sparse base; fold-specific columns are selected lazily."""
+    categorical = ["target_status", "physical_category_index", "block"]
+    parts = [sparse.csr_matrix(np.ones((len(data), 1), dtype=np.float64))]
+    levels_by_name: dict[str, list[str]] = {}
+    column_maps: dict[str, dict[str, int]] = {}
+    next_col = 1
+    for name in categorical:
+        values = data[name].astype(str)
+        levels = sorted(values.unique().tolist())
+        codes = pd.Categorical(values, categories=levels).codes
+        if (codes < 0).any():
+            raise ValueError(f"Missing categorical nuisance level in {name}")
+        rows = np.arange(len(data), dtype=int)
+        part = sparse.csr_matrix(
+            (np.ones(len(data), dtype=np.float64), (rows, codes)),
+            shape=(len(data), len(levels)), dtype=np.float64,
+        )
+        parts.append(part)
+        levels_by_name[name] = levels
+        column_maps[name] = {level: next_col + i for i, level in enumerate(levels)}
+        next_col += len(levels)
+    base = sparse.hstack(parts, format="csr", dtype=np.float64)
+    rt_values = pd.to_numeric(data["rt_s"], errors="coerce").to_numpy(float)
+    if include_same_category:
+        same_values = pd.to_numeric(
+            data["same_category_as_previous"], errors="coerce"
+        ).fillna(0).to_numpy(float)
+    else:
+        same_values = np.empty(0, dtype=float)
+    return base, levels_by_name, column_maps, rt_values, same_values
+
+
+def materialize_fold_nuisance(context: dict, fold: dict) -> tuple[sparse.csr_matrix, sparse.csr_matrix]:
+    """Materialize only the active fold's exact train-coded nuisance matrices."""
+    train_idx, test_idx = fold["train_idx"], fold["test_idx"]
+    selected_cols = fold["selected_cols"]
+    base = context["base"]
+    Ntr_parts = [base[train_idx][:, selected_cols]]
+    Nte_parts = [base[test_idx][:, selected_cols]]
+    rt_median = fold["rt_median"]
+    rt = context["rt_values"]
+    Ntr_parts.append(sparse.csr_matrix(
+        np.where(np.isfinite(rt[train_idx]), rt[train_idx], rt_median).reshape(-1, 1)
+    ))
+    Nte_parts.append(sparse.csr_matrix(
+        np.where(np.isfinite(rt[test_idx]), rt[test_idx], rt_median).reshape(-1, 1)
+    ))
+    if context["include_same_category"]:
+        same = context["same_values"]
+        Ntr_parts.append(sparse.csr_matrix(same[train_idx].reshape(-1, 1)))
+        Nte_parts.append(sparse.csr_matrix(same[test_idx].reshape(-1, 1)))
+    return (
+        sparse.hstack(Ntr_parts, format="csr", dtype=np.float64),
+        sparse.hstack(Nte_parts, format="csr", dtype=np.float64),
+    )
+
+
 def build_family_context(
     data: pd.DataFrame, family: str, min_subjects: int
 ) -> dict:
-    """Cache exact, fold-specific frozen nuisance designs for LOSO.
+    """Cache fold metadata and sufficient statistics, not 270 repeated trial matrices.
 
-    The frozen nuisance builder uses training-fold categorical levels and
-    training-only RT imputation. Those designs can differ across held-out
-    participants, so each LOSO fold owns its own matrices and sufficient
-    statistics; no global dummy matrix is substituted.
+    The global sparse one-hot base is stored once. Each fold stores only its
+    train-coded column selection, Gram inverse, and outcome cross-product.
+    Train/test CSR matrices are materialized one fold at a time during evaluation.
     """
     spec = FAMILIES[family]
     models = spec["models"]
@@ -179,35 +313,59 @@ def build_family_context(
         raise ValueError(
             f"Only {len(subjects)} included subjects for {family}; minimum is {min_subjects}"
         )
+    include_same = spec["include_same_category_nuisance"]
+    base, levels_by_name, column_maps, rt_values, same_values = build_global_nuisance_base(
+        d, include_same_category=include_same
+    )
     folds = []
     for subject in subjects:
         test_mask = d["subject"].astype(str).eq(subject).to_numpy()
         train_mask = ~test_mask
-        train_d, test_d = d.loc[train_mask], d.loc[test_mask]
-        Ntr, Nte, rt_median, columns = make_pursue_nuisance(
-            train_d, test_d,
-            include_same_category=spec["include_same_category_nuisance"],
-        )
-        ytr = train_d["y"].to_numpy(float)
-        yte = test_d["y"].to_numpy(float)
-        target_tr = train_d["target"].to_numpy(bool)
-        target_te = test_d["target"].to_numpy(bool)
+        train_idx = np.flatnonzero(train_mask)
+        test_idx = np.flatnonzero(test_mask)
+        train_d = d.iloc[train_idx]
+        selected_cols = [0]
+        columns = ["intercept"]
+        for name in ["target_status", "physical_category_index", "block"]:
+            train_levels = sorted(train_d[name].astype(str).unique().tolist())
+            for level in train_levels[1:]:
+                selected_cols.append(column_maps[name][level])
+                columns.append(f"{name}_{level}")
+        # Preserve frozen column order: intercept, categorical dummies, RT, optional same-category.
+        columns.append("rt_s")
+        if include_same:
+            columns.append("same_category_as_previous")
+        rt_train = rt_values[train_idx]
+        rt_median = float(np.nanmedian(rt_train)) if np.isfinite(rt_train).any() else 0.0
+        # Only one active fold's sparse matrices exist at a time.
+        temporary_fold = {
+            "train_idx": train_idx, "test_idx": test_idx,
+            "selected_cols": np.asarray(selected_cols, dtype=int),
+            "rt_median": rt_median,
+        }
+        Ntr, _ = materialize_fold_nuisance({
+            "base": base, "rt_values": rt_values,
+            "same_values": same_values, "include_same_category": include_same,
+        }, temporary_fold)
+        ytr = d.iloc[train_idx]["y"].to_numpy(float)
+        yte = d.iloc[test_idx]["y"].to_numpy(float)
+        target_tr = d.iloc[train_idx]["target"].to_numpy(bool)
+        target_te = d.iloc[test_idx]["target"].to_numpy(bool)
         folds.append({
             "subject": subject,
-            "train_idx": np.flatnonzero(train_mask),
-            "test_idx": np.flatnonzero(test_mask),
-            "Ntr": Ntr,
-            "Nte": Nte,
+            "train_idx": train_idx,
+            "test_idx": test_idx,
+            "selected_cols": temporary_fold["selected_cols"],
             "ytr": ytr,
             "yte": yte,
             "target_tr": target_tr,
             "target_te": target_te,
-            "pinv_Ntr": np.linalg.pinv(Ntr),
-            "Nty": Ntr.T @ ytr,
-            "Nte_y": Nte,
+            "gram_inv": np.linalg.pinv((Ntr.T @ Ntr).toarray()),
+            "Nty": np.asarray(Ntr.T @ ytr).ravel(),
             "rt_median": rt_median,
             "columns": columns,
         })
+        del Ntr
     return {
         "family": family,
         "models": models,
@@ -215,6 +373,10 @@ def build_family_context(
         "row_indices": d["_raw_index"].to_numpy(int),
         "subjects": subjects,
         "folds": folds,
+        "base": base,
+        "rt_values": rt_values,
+        "same_values": same_values,
+        "include_same_category": include_same,
     }
 
 def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
@@ -229,14 +391,15 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
     per_subject = []
     baseline_idx = models.index(FAMILIES[context["family"]]["baseline"])
     for fold in context["folds"]:
-        Ntr, Nte = fold["Ntr"], fold["Nte"]
+        Ntr, Nte = materialize_fold_nuisance(context, fold)
         ytr, yte = fold["ytr"], fold["yte"]
         target_tr, target_te = fold["target_tr"], fold["target_te"]
         Xtr = X[fold["train_idx"]]
         Xte = X[fold["test_idx"]]
-        bx = fold["pinv_Ntr"] @ Xtr
-        xrtr = Xtr - Ntr @ bx
-        xrte = Xte - Nte @ bx
+        gram_inv = fold["gram_inv"]
+        bx = gram_inv @ np.asarray(Ntr.T @ Xtr)
+        xrtr = Xtr - np.asarray(Ntr @ bx)
+        xrte = Xte - np.asarray(Nte @ bx)
 
         n_target = int(target_tr.sum())
         n_nontarget = int((~target_tr).sum())
@@ -256,35 +419,43 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
         Ate = xrte / safe_t[None, :] * target_te[:, None]
         Bte = xrte / safe_n[None, :] * (~target_te)[:, None]
 
-        p = Ntr.shape[1]
-        m = len(models)
-        G = np.zeros((m, p + 2, p + 2), dtype=float)
-        base_gram = Ntr.T @ Ntr
-        G[:, :p, :p] = base_gram[None, :, :]
-        G[:, :p, p] = (Ntr.T @ A).T
-        G[:, p, :p] = G[:, :p, p]
-        G[:, :p, p + 1] = (Ntr.T @ B).T
-        G[:, p + 1, :p] = G[:, :p, p + 1]
-        G[:, p, p] = np.square(A).sum(axis=0)
-        G[:, p + 1, p + 1] = np.square(B).sum(axis=0)
-        rhs = np.zeros((m, p + 2), dtype=float)
-        rhs[:, :p] = fold["Nty"][None, :]
-        rhs[:, p] = (A * ytr[:, None]).sum(axis=0)
-        rhs[:, p + 1] = (B * ytr[:, None]).sum(axis=0)
-        coef = (np.linalg.pinv(G) @ rhs[:, :, None])[:, :, 0]
-
-        pred = (
-            Nte @ coef[:, :p].T
-            + Ate * coef[:, p][None, :]
-            + Bte * coef[:, p + 1][None, :]
-        )
+        # Frisch-Waugh-Lovell reduction: eliminate the nuisance block first,
+        # then solve only one 2x2 residualized system per candidate model.
+        # This is algebraically equivalent to pinv([N,A,B]) but avoids
+        # repeatedly pseudo-inverting (p+2)x(p+2) matrices 1.08M times.
+        C = np.stack([A.T, B.T], axis=1)  # models x 2 x observations
+        C = np.transpose(C, (0, 2, 1))    # models x observations x 2
+        Cte = np.stack([Ate.T, Bte.T], axis=1)
+        Cte = np.transpose(Cte, (0, 2, 1))
+        # Project candidate columns off the nuisance space using only the
+        # small p-by-p Gram inverse. Never materialize/store pinv(Ntr), whose
+        # dimensions are nuisance_columns x training_trials for every fold.
+        # Sparse nuisance products are evaluated for the two predictor
+        # channels separately, avoiding a dense trials-by-nuisance expansion.
+        NtrC = np.stack(
+            [np.asarray(Ntr.T @ C[:, :, k].T) for k in range(2)], axis=2
+        ).transpose(1, 0, 2)
+        nuisance_C = np.einsum("pq,mqk->mpk", gram_inv, NtrC)
+        Ntr_nuisance_C = np.stack(
+            [np.asarray(Ntr @ nuisance_C[:, :, k].T) for k in range(2)], axis=2
+        ).transpose(1, 0, 2)
+        C_res = C - Ntr_nuisance_C
+        y_res = ytr - np.asarray(Ntr @ (gram_inv @ fold["Nty"])).ravel()
+        gram2 = np.einsum("mnk,mnl->mkl", C_res, C_res)
+        rhs2 = np.einsum("mnk,n->mk", C_res, y_res)
+        gamma = np.einsum("mkl,ml->mk", np.linalg.pinv(gram2), rhs2)
+        Cgamma = np.einsum("mnk,mk->mn", C, gamma)
+        Ntr_Cgamma = np.asarray(Ntr.T @ Cgamma.T).T
+        nuisance_rhs = fold["Nty"][None, :] - Ntr_Cgamma
+        beta_nuisance = np.einsum("pq,mq->mp", gram_inv, nuisance_rhs)
+        pred = np.asarray(Nte @ beta_nuisance.T) + np.einsum("mnk,mk->nm", Cte, gamma)
         pred[:, ~valid] = np.nan
         if not valid[baseline_idx]:
             raise ValueError(
                 f"Frozen baseline {models[baseline_idx]} is not identifiable "
                 f"in {context['family']} fold {fold['subject']}"
             )
-        null_pred = Nte @ (fold["pinv_Ntr"] @ ytr)
+        null_pred = np.asarray(Nte @ (gram_inv @ fold["Nty"])).ravel()
         row = {"subject": fold["subject"], "predictions": pred,
                "observed": yte, "target": target_te, "null_prediction": null_pred}
         per_subject.append(row)
@@ -372,7 +543,65 @@ def run_simulation(
     simulation_rows = []
     offset_audit = []
     offset_rows = []
-    for iteration in range(1, reps + 1):
+    offset_chunk_files = []
+    checkpoint_path = output_dir / ".pursue_circular_shift_checkpoint.pkl"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint_columns = [
+        "subject", "candidate_block_index_from_digit1_runs",
+        "candidate_task_trial_index", "included_primary",
+        "CzPz_mean_300_600_uV", *PREDICTORS,
+    ]
+    raw_fingerprint = hashlib.sha256(
+        pd.util.hash_pandas_object(raw[checkpoint_columns], index=True).values.tobytes()
+    ).hexdigest()
+    start_iteration = 1
+    if checkpoint_path.exists():
+        with checkpoint_path.open("rb") as handle:
+            checkpoint = pickle.load(handle)
+        if checkpoint.get("seed") != seed or checkpoint.get("reps") != reps:
+            raise ValueError("Checkpoint seed/reps do not match this formal run")
+        if (checkpoint.get("raw_rows") != len(raw)
+                or checkpoint.get("raw_subjects") != int(raw.subject.nunique())
+                or checkpoint.get("raw_fingerprint") != raw_fingerprint):
+            raise ValueError("Checkpoint cohort fingerprint/dimensions do not match current input")
+        simulation_rows = checkpoint["simulation_rows"]
+        offset_audit = checkpoint["offset_audit"]
+        offset_chunk_files = checkpoint.get("offset_chunk_files", [])
+        rng.bit_generator.state = checkpoint["rng_state"]
+        start_iteration = int(checkpoint["next_iteration"])
+        print(f"Resuming at replicate {start_iteration}/{reps}", flush=True)
+
+    def flush_offset_chunk() -> None:
+        if not offset_rows:
+            return
+        chunk_name = f"pursue_circular_shift_block_offsets_part_{len(offset_chunk_files)+1:04d}.tsv.gz"
+        pd.DataFrame(offset_rows).to_csv(
+            output_dir / chunk_name, sep="\t", index=False, compression="gzip"
+        )
+        offset_chunk_files.append(chunk_name)
+        offset_rows.clear()
+
+    def save_checkpoint(next_iteration: int) -> None:
+        flush_offset_chunk()
+        payload = {
+            "seed": seed, "reps": reps, "raw_rows": len(raw),
+            "raw_subjects": int(raw.subject.nunique()),
+            "raw_fingerprint": raw_fingerprint,
+            "next_iteration": next_iteration,
+            "rng_state": rng.bit_generator.state,
+            "simulation_rows": simulation_rows,
+            "offset_audit": offset_audit,
+            "offset_chunk_files": offset_chunk_files,
+        }
+        temporary = checkpoint_path.with_suffix(".tmp")
+        with temporary.open("wb") as handle:
+            pickle.dump(payload, handle, protocol=pickle.HIGHEST_PROTOCOL)
+            handle.flush()
+            import os
+            os.fsync(handle.fileno())
+        temporary.replace(checkpoint_path)
+
+    for iteration in range(start_iteration, reps + 1):
         shifted_values, offsets = shift_predictor_matrix(raw, rng, block_shift_plan)
         # Critical ordering is unchanged: values are rotated on every complete
         # original block before selecting the frozen included_primary/category-valid
@@ -400,7 +629,10 @@ def run_simulation(
         })
         if iteration % 25 == 0 or iteration == reps:
             print(f"Completed circular-shift replicate {iteration}/{reps}", flush=True)
+        if iteration % 25 == 0:
+            save_checkpoint(iteration + 1)
 
+    flush_offset_chunk()
     sims = pd.DataFrame(simulation_rows)
     expected_records = reps * sum(len(v["models"]) for v in FAMILIES.values())
     if len(sims) != expected_records:
@@ -453,10 +685,22 @@ def run_simulation(
     pd.DataFrame(offset_audit).to_csv(
         output_dir / "pursue_circular_shift_offset_audit.tsv", sep="\t", index=False
     )
-    pd.DataFrame(offset_rows).to_csv(
-        output_dir / "pursue_circular_shift_block_offsets.tsv.gz",
-        sep=chr(9), index=False, compression="gzip"
-    )
+    block_offset_path = output_dir / "pursue_circular_shift_block_offsets.tsv.gz"
+    if block_offset_path.exists():
+        block_offset_path.unlink()
+    first_chunk = True
+    for chunk_name in offset_chunk_files:
+        chunk_path = output_dir / chunk_name
+        for frame in pd.read_csv(chunk_path, sep="\t", chunksize=100000):
+            frame.to_csv(
+                block_offset_path, sep="\t", index=False,
+                mode="w" if first_chunk else "a", header=first_chunk,
+                compression="gzip",
+            )
+            first_chunk = False
+        chunk_path.unlink()
+    if first_chunk:
+        raise AssertionError("No block-offset audit chunks were written")
     observed.to_csv(output_dir / "pursue_circular_shift_observed_loso.tsv",
                     sep="\t", index=False)
     report = {
@@ -484,7 +728,7 @@ def run_simulation(
         "iteration_records": len(sims),
         "expected_iteration_records": expected_records,
         "offset_audit_records": len(offset_audit),
-        "block_offset_records": len(offset_rows),
+        "block_offset_records": reps * len(block_shift_plan),
         "files": [
             "pursue_circular_shift_iteration_records.tsv.gz",
             "pursue_circular_shift_null_summary.tsv",
@@ -497,6 +741,8 @@ def run_simulation(
     (output_dir / "pursue_circular_shift_report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
+    if checkpoint_path.exists():
+        checkpoint_path.unlink()
     return report
 
 
