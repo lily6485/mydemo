@@ -280,7 +280,7 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
         # Sparse nuisance products are evaluated for the two predictor
         # channels separately, avoiding a dense trials-by-nuisance expansion.
         NtrC = np.stack(
-            [np.asarray(Ntr.T @ C[:, :, k]) for k in range(2)], axis=2
+            [np.asarray(Ntr.T @ C[:, :, k].T) for k in range(2)], axis=2
         ).transpose(1, 0, 2)
         nuisance_C = np.einsum("pq,mqk->mpk", gram_inv, NtrC)
         Ntr_nuisance_C = np.stack(
