@@ -24,6 +24,6 @@
   "automatic_exclusion": false,
   "run_amica": false,
   "request_revision": 5,
-  "note": "Retry after correcting the summary TSV delimiter; four participant waveform scripts completed in the previous run but archive was blocked at cohort summary creation.",
-  "revision": 6
+  "note": "Generate separate human-review windows for sub-096 P1 longest repeated-value run and POz peak, in addition to the prior four-participant review; no automatic exclusion and no AMICA.",
+  "revision": 7
 }
