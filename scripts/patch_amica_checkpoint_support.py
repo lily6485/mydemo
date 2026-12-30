@@ -27,7 +27,7 @@ def patch_header(text: str, *, restore_only: bool = False) -> str:
         "double precision :: resume_sldet = 0.0\n"
     )
     if restore_only:
-        addition = addition.replace("integer :: resume_numeigs = 0\\n", "integer :: resume_numeigs = 0, restore_only = 0\\n")
+        addition = addition.replace("integer :: resume_numeigs = 0\n", "integer :: resume_numeigs = 0, restore_only = 0\n")
     return replace_once(text, anchor, addition, "header checkpoint counters")
 
 
