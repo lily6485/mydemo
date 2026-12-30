@@ -3,7 +3,7 @@ name: CogSci-16 public-runner validation
 on:
   push:
     branches:
-      - compute/cogsci16-blueprint-qc
+      - main
     paths:
       - ".github/workflows/cogsci16-validation.yml"
   workflow_dispatch:
