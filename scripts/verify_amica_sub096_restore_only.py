@@ -215,7 +215,7 @@ end if
     _, _, _, load_checks = parse_log(log_text)
     expected_loads = ("A", "c", "gm", "alpha", "mu", "sbeta", "rho", "mean", "S_loaded")
     missing_loads = [name for name in expected_loads if not load_checks.get(name)]
-    require(not missing_loads, f"Checkpoint load markers missing: {missing_loads}; AMICA log tail:\n{log_text[-6000:]})
+    require(not missing_loads, f"Checkpoint load markers missing: {missing_loads}; AMICA log tail:\n{log_text[-6000:]}")
 
     for name in PROTECTED:
         src, dst = migrated / name, out / name
