@@ -508,6 +508,90 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
         rows.append(row)
     return rows
 
+def verify_checkpoint_compatibility(
+    raw: pd.DataFrame,
+    contexts: dict[str, dict],
+    block_shift_plan: list[tuple[str, int, np.ndarray]],
+    checkpoint: dict,
+    *,
+    seed: int,
+    through_iteration: int,
+    n_probes: int = 5,
+) -> list[int]:
+    """Numerically verify a checkpoint when an order-sensitive raw hash differs."""
+    if through_iteration < 1:
+        raise ValueError("Checkpoint has no completed replicates to verify")
+    probes = sorted(set(
+        np.linspace(1, through_iteration, num=min(n_probes, through_iteration), dtype=int).tolist()
+    ))
+    saved_audit = {
+        int(row["iteration"]): row for row in checkpoint.get("offset_audit", [])
+    }
+    saved_rows = pd.DataFrame(checkpoint.get("simulation_rows", []))
+    if saved_rows.empty:
+        raise ValueError("Checkpoint has no simulation records for compatibility probes")
+    probe_rng = np.random.default_rng(seed)
+    probe_set = set(probes)
+    for iteration in range(1, through_iteration + 1):
+        shifted_values, offsets = shift_predictor_matrix(raw, probe_rng, block_shift_plan)
+        if iteration not in probe_set:
+            continue
+        audit = saved_audit.get(iteration)
+        if audit is None:
+            raise ValueError(f"Checkpoint is missing offset audit for probe replicate {iteration}")
+        offsets_sha256 = hashlib.sha256(
+            json.dumps(offsets, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        if offsets_sha256 != audit.get("offsets_sha256"):
+            raise ValueError(
+                f"Checkpoint offset sequence differs at probe replicate {iteration}"
+            )
+        current_rows = []
+        for family, context in contexts.items():
+            model_positions = [PREDICTORS.index(name) for name in context["models"]]
+            selected_positions = raw.index.get_indexer(context["row_indices"])
+            X_shifted = shifted_values[np.ix_(selected_positions, model_positions)]
+            current_rows.extend(evaluate_family_fast(context, X_shifted))
+        expected = saved_rows[saved_rows["iteration"].eq(iteration)]
+        if len(expected) != len(current_rows):
+            raise ValueError(
+                f"Checkpoint model record count differs at probe replicate {iteration}"
+            )
+        expected_by_key = {
+            (str(row["model_family"]), str(row["model"])): row
+            for row in expected.to_dict(orient="records")
+        }
+        for current in current_rows:
+            key = (str(current["model_family"]), str(current["model"]))
+            saved = expected_by_key.get(key)
+            if saved is None:
+                raise ValueError(
+                    f"Checkpoint is missing model {key} at probe replicate {iteration}"
+                )
+            for field in [
+                "n_subjects_included", *METRICS,
+                *(f"n_subjects_{name}" for name in METRICS),
+            ]:
+                a, b = current[field], saved[field]
+                if isinstance(a, (int, np.integer)) and isinstance(b, (int, np.integer)):
+                    matched = int(a) == int(b)
+                else:
+                    matched = bool(np.isclose(
+                        float(a), float(b), rtol=1e-8, atol=1e-10, equal_nan=True
+                    ))
+                if not matched:
+                    raise ValueError(
+                        f"Checkpoint numerical parity failed at replicate {iteration}, "
+                        f"model {key}, field {field}: current={a!r}, saved={b!r}"
+                    )
+    print(
+        "CHECKPOINT_COMPATIBILITY_PROBE_PASS "
+        f"replicates={probes} models_per_replicate={sum(len(c['models']) for c in contexts.values())}",
+        flush=True,
+    )
+    return probes
+
+
 def run_simulation(
     raw: pd.DataFrame, *, reps: int, seed: int, min_subjects: int,
     output_dir: Path,
@@ -571,9 +655,20 @@ def run_simulation(
         if checkpoint.get("seed") != seed or checkpoint.get("reps") != reps:
             raise ValueError("Checkpoint seed/reps do not match this formal run")
         if (checkpoint.get("raw_rows") != len(raw)
-                or checkpoint.get("raw_subjects") != int(raw.subject.nunique())
-                or checkpoint.get("raw_fingerprint") != raw_fingerprint):
-            raise ValueError("Checkpoint cohort fingerprint/dimensions do not match current input")
+                or checkpoint.get("raw_subjects") != int(raw.subject.nunique())):
+            raise ValueError(
+                "Checkpoint cohort dimensions do not match current input: "
+                f"saved_rows={checkpoint.get('raw_rows')} current_rows={len(raw)} "
+                f"saved_subjects={checkpoint.get('raw_subjects')} "
+                f"current_subjects={int(raw.subject.nunique())}"
+            )
+        fingerprint_verified = False
+        if checkpoint.get("raw_fingerprint") != raw_fingerprint:
+            verify_checkpoint_compatibility(
+                raw, contexts, block_shift_plan, checkpoint,
+                seed=seed, through_iteration=int(checkpoint["next_iteration"]) - 1,
+            )
+            fingerprint_verified = True
         simulation_rows = checkpoint["simulation_rows"]
         offset_audit = checkpoint["offset_audit"]
         offset_chunk_files = checkpoint.get("offset_chunk_files", [])
@@ -610,6 +705,11 @@ def run_simulation(
             import os
             os.fsync(handle.fileno())
         temporary.replace(checkpoint_path)
+
+    if fingerprint_verified:
+        # Promote the verified current fingerprint immediately, so later
+        # resumptions can use the inexpensive exact-hash path.
+        save_checkpoint(start_iteration)
 
     for iteration in range(start_iteration, reps + 1):
         shifted_values, offsets = shift_predictor_matrix(raw, rng, block_shift_plan)
