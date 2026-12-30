@@ -10,9 +10,14 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import sys
+
+# When invoked as ``python scripts/<name>.py``, Python puts only the scripts
+# directory on sys.path. Add the repository root and import the sibling module.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tempfile
 
-from scripts.run_amica_optimizer_checkpoint_stage import (
+from run_amica_optimizer_checkpoint_stage import (
     AMICA_COMMIT,
     LEGACY_BUILD_PACKAGES,
     compile_checkpoint_binary,
