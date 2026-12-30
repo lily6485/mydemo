@@ -31,7 +31,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.patch_amica_checkpoint_support import apply_patch
+from scripts.patch_amica_checkpoint_support import apply_patch, patch_rng_restore_at_optimizer_boundary
 from scripts.run_amica_binary_stage import (
     AMICA_COMMIT,
     DATASET_COMMIT,
@@ -835,6 +835,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     patched_source, patched_source_hashes, patch_profile = prepare_patched_source(
         args.upstream_source_dir, build_dir, seed, expected_patch_hashes
     )
+    # Keep the archived source-profile fingerprint intact for migration checks,
+    # then re-apply the saved RNG after all model/block initialization.
+    patch_rng_restore_at_optimizer_boundary(patched_source)
+    runtime_source_hashes = {
+        name: sha256(patched_source / name) for name in patched_source_hashes
+    }
     env = os.environ.copy()
     env["OMP_NUM_THREADS"] = str(args.threads)
     env["OMP_DYNAMIC"] = "FALSE"
@@ -844,6 +850,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     build_info = compile_checkpoint_binary(patched_source, binary, args.compiler, env)
     print(f"AMICA_CHECKPOINT_PATCH_PROFILE={patch_profile}", flush=True)
     print(f"AMICA_PATCHED_SOURCE_SHA256={json.dumps(patched_source_hashes, sort_keys=True)}", flush=True)
+    print(f"AMICA_RUNTIME_SOURCE_SHA256={json.dumps(runtime_source_hashes, sort_keys=True)}", flush=True)
     if previous is not None:
         previous_summary = json.loads((previous / "amica_stage_summary.json").read_text(encoding="utf-8"))
         if int(previous_summary.get("random_seed", -1)) != seed:
@@ -1049,6 +1056,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "runner_image_version": build_info["runner_image_version"],
         "build_packages": build_info["build_packages"],
         "patched_source_sha256": patched_source_hashes,
+        "runtime_source_sha256": runtime_source_hashes,
         "stop_reason": stop_reason,
         "convergence_criteria_met": converged,
         "fit_usable_for_component_review": False,
@@ -1077,6 +1085,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "runner_image_version": build_info["runner_image_version"],
         "build_packages": build_info["build_packages"],
         "patched_source_sha256": summary["patched_source_sha256"],
+        "runtime_source_sha256": summary["runtime_source_sha256"],
         "model_or_estimator_changed": False,
         "declared_analysis_settings_changed": False
     }, indent=2) + "\n")
