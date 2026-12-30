@@ -105,7 +105,7 @@ jobs:
           datalad -C frozen_source get "$raw_rel" 2>&1 | tee "reports/raw_qc/$SUBJECT/get.log"
           expected_size="${expected#MD5E-s}"
           expected_size="${expected_size%%--*}"
-          test "$(stat -c %s "frozen_source/$raw_rel")" = "$expected_size"
+          test "$(stat -L -c %s "frozen_source/$raw_rel")" = "$expected_size"
           echo "Verified $SUBJECT $observed"
       - name: Install analysis dependencies
         working-directory: cogsci16
