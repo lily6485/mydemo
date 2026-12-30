@@ -105,3 +105,5 @@ jobs:
 # Revalidate private waveform review renderer import fix 16.
 
 # Revalidate exact review-window test expectation 16.
+
+# Revalidate waveform renderer normalization helper and full private test suite 16.
