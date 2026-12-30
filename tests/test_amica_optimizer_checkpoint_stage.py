@@ -6,7 +6,10 @@ from pathlib import Path
 import pytest
 import numpy as np
 
-from scripts.patch_amica_checkpoint_support import patch_likelihood_increment_counter
+from scripts.patch_amica_checkpoint_support import (
+    patch_likelihood_increment_counter,
+    patch_rng_restore_at_optimizer_boundary,
+)
 from scripts.run_amica_optimizer_checkpoint_stage import (
     AMICA_COMMIT,
     DATASET_COMMIT,
@@ -24,6 +27,22 @@ from scripts.run_amica_optimizer_checkpoint_stage import (
     migrate_legacy_likelihood_checkpoint,
     recompute_min_dll_counter,
 )
+
+def test_rng_restore_is_reapplied_after_initialization_at_optimizer_boundary(tmp_path):
+    source = tmp_path / "amica17.f90"
+    anchor = """!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+if (segment_end_iter <= 0) segment_end_iter = max_iter
+"""
+    source.write_text(anchor, encoding="utf-8")
+    patch_rng_restore_at_optimizer_boundary(tmp_path)
+    patched = source.read_text(encoding="utf-8")
+    assert patched.count("call restore_checkpoint_rng") == 1
+    assert "if (resume_iter > 0) then" in patched
+    assert "call MPI_BARRIER(MPI_COMM_WORLD, ierr)" in patched
+    assert patched.endswith(anchor)
+    with pytest.raises(ValueError, match="expected exactly one source anchor"):
+        patch_rng_restore_at_optimizer_boundary(tmp_path)
+
 
 def test_checkpoint_patch_profile_requires_exact_source_fingerprint():
     current = {"amica17.f90": "current-a", "amica17_header.f90": "header"}
