@@ -35,7 +35,7 @@ jobs:
           repository: lily6485/cogsci2027-network-stability-13
           ref: checkpoints/amica-sub-096
           path: checkpoint
-          token: $ secrets.PRIVATE_REPO_TOKEN }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           persist-credentials: false
       - name: Check out archived run log branch read-only
         uses: actions/checkout@v4
@@ -43,7 +43,7 @@ jobs:
           repository: lily6485/cogsci2027-network-stability-13
           ref: results/amica-sub-096-run-52527447391
           path: archive
-          token: $ secrets.PRIVATE_REPO_TOKEN }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           persist-credentials: false
       - name: Check out pinned upstream AMICA source
         uses: actions/checkout@v4
@@ -72,11 +72,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "ImageOS=$ImageOS:-unset}}"
-          echo "ImageVersion=$ImageVersion:-unset}}"
+          echo "ImageOS=${ImageOS:-unset}"
+          echo "ImageVersion=${ImageVersion:-unset}"
           mpifort --version | head -n 1
           for package in gfortran libopenblas0-pthread libopenmpi40 binutils; do
-            dpkg-query -W -f='$Package}=@Version}\\n' "$package"
+            dpkg-query -W -f='${Package}=${Version}\\n' "$package"
           done
       - name: Fetch only sub-096 source inputs from the pinned OpenNeuro snapshot
         shell: bash
