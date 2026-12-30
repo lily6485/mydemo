@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy import sparse
 
 from scripts.erp_core_model_cv import fit_fold, metric
 from scripts.pursue_loso_model_cv import (
@@ -189,6 +190,10 @@ def build_family_context(
             train_d, test_d,
             include_same_category=spec["include_same_category_nuisance"],
         )
+        # The nuisance matrix is mostly one-hot dummy coding. Keep it sparse
+        # across all LOSO folds instead of retaining dense train/test arrays.
+        Ntr = sparse.csr_matrix(Ntr, dtype=np.float64)
+        Nte = sparse.csr_matrix(Nte, dtype=np.float64)
         ytr = train_d["y"].to_numpy(float)
         yte = test_d["y"].to_numpy(float)
         target_tr = train_d["target"].to_numpy(bool)
@@ -207,8 +212,8 @@ def build_family_context(
             # p-by-ntrain pseudoinverse for every held-out participant.
             # This removes the dominant O(subjects * trials * nuisance_cols)
             # retained allocation while preserving fold-specific coding.
-            "gram_inv": np.linalg.pinv(Ntr.T @ Ntr),
-            "Nty": Ntr.T @ ytr,
+            "gram_inv": np.linalg.pinv((Ntr.T @ Ntr).toarray()),
+            "Nty": np.asarray(Ntr.T @ ytr).ravel(),
             "rt_median": rt_median,
             "columns": columns,
         })
@@ -239,9 +244,9 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
         Xtr = X[fold["train_idx"]]
         Xte = X[fold["test_idx"]]
         gram_inv = fold["gram_inv"]
-        bx = gram_inv @ (Ntr.T @ Xtr)
-        xrtr = Xtr - Ntr @ bx
-        xrte = Xte - Nte @ bx
+        bx = gram_inv @ np.asarray(Ntr.T @ Xtr)
+        xrtr = Xtr - np.asarray(Ntr @ bx)
+        xrte = Xte - np.asarray(Nte @ bx)
 
         n_target = int(target_tr.sum())
         n_nontarget = int((~target_tr).sum())
@@ -272,24 +277,32 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
         # Project candidate columns off the nuisance space using only the
         # small p-by-p Gram inverse. Never materialize/store pinv(Ntr), whose
         # dimensions are nuisance_columns x training_trials for every fold.
-        NtrC = np.einsum("np,mnk->mpk", Ntr, C)
+        # Sparse nuisance products are evaluated for the two predictor
+        # channels separately, avoiding a dense trials-by-nuisance expansion.
+        NtrC = np.stack(
+            [np.asarray(Ntr.T @ C[:, :, k]) for k in range(2)], axis=2
+        ).transpose(1, 0, 2)
         nuisance_C = np.einsum("pq,mqk->mpk", gram_inv, NtrC)
-        C_res = C - np.einsum("np,mpk->mnk", Ntr, nuisance_C)
-        y_res = ytr - Ntr @ (gram_inv @ fold["Nty"])
+        Ntr_nuisance_C = np.stack(
+            [np.asarray(Ntr @ nuisance_C[:, :, k]) for k in range(2)], axis=2
+        ).transpose(1, 0, 2)
+        C_res = C - Ntr_nuisance_C
+        y_res = ytr - np.asarray(Ntr @ (gram_inv @ fold["Nty"])).ravel()
         gram2 = np.einsum("mnk,mnl->mkl", C_res, C_res)
         rhs2 = np.einsum("mnk,n->mk", C_res, y_res)
         gamma = np.einsum("mkl,ml->mk", np.linalg.pinv(gram2), rhs2)
         Cgamma = np.einsum("mnk,mk->mn", C, gamma)
-        nuisance_rhs = fold["Nty"][None, :] - np.einsum("np,mn->mp", Ntr, Cgamma)
+        Ntr_Cgamma = np.asarray(Ntr.T @ Cgamma.T).T
+        nuisance_rhs = fold["Nty"][None, :] - Ntr_Cgamma
         beta_nuisance = np.einsum("pq,mq->mp", gram_inv, nuisance_rhs)
-        pred = np.einsum("np,mp->nm", Nte, beta_nuisance) + np.einsum("mnk,mk->nm", Cte, gamma)
+        pred = np.asarray(Nte @ beta_nuisance.T) + np.einsum("mnk,mk->nm", Cte, gamma)
         pred[:, ~valid] = np.nan
         if not valid[baseline_idx]:
             raise ValueError(
                 f"Frozen baseline {models[baseline_idx]} is not identifiable "
                 f"in {context['family']} fold {fold['subject']}"
             )
-        null_pred = Nte @ (gram_inv @ fold["Nty"])
+        null_pred = np.asarray(Nte @ (gram_inv @ fold["Nty"])).ravel()
         row = {"subject": fold["subject"], "predictions": pred,
                "observed": yte, "target": target_te, "null_prediction": null_pred}
         per_subject.append(row)
