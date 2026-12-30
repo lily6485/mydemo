@@ -48,6 +48,20 @@ METRICS = (
 )
 
 
+def finite_metric_difference(
+    y: np.ndarray,
+    reference_prediction: np.ndarray,
+    candidate_prediction: np.ndarray,
+    mask: np.ndarray | None = None,
+) -> float | None:
+    """Return a paired MSE difference only when both masked MSEs are defined."""
+    reference_mse = metric(y, reference_prediction, mask)
+    candidate_mse = metric(y, candidate_prediction, mask)
+    if not np.isfinite(reference_mse) or not np.isfinite(candidate_mse):
+        return None
+    return float(reference_mse - candidate_mse)
+
+
 def validate_complete_blocks(raw: pd.DataFrame) -> None:
     required = [
         "subject", "candidate_block_index_from_digit1_runs",
@@ -496,18 +510,26 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
             pred = fold["predictions"][:, mi]
             if not np.isfinite(pred).all():
                 continue
-            values_by_model[model]["delta_vs_baseline_all"].append(
-                metric(y, baseline_pred) - metric(y, pred)
-            )
-            values_by_model[model]["delta_vs_baseline_target"].append(
-                metric(y, baseline_pred, target) - metric(y, pred, target)
-            )
-            values_by_model[model]["delta_vs_baseline_nontarget"].append(
-                metric(y, baseline_pred, non) - metric(y, pred, non)
-            )
-            values_by_model[model]["improvement_vs_null_all"].append(
-                metric(y, null_pred) - metric(y, pred)
-            )
+            paired_values = {
+                "delta_vs_baseline_all": finite_metric_difference(
+                    y, baseline_pred, pred
+                ),
+                "delta_vs_baseline_target": finite_metric_difference(
+                    y, baseline_pred, pred, target
+                ),
+                "delta_vs_baseline_nontarget": finite_metric_difference(
+                    y, baseline_pred, pred, non
+                ),
+                "improvement_vs_null_all": finite_metric_difference(
+                    y, null_pred, pred
+                ),
+            }
+            # A fold with no held-out observations in a subgroup has no defined
+            # subgroup MSE. Exclude that fold for this metric only; never encode
+            # an undefined value as zero or let NaN poison the cohort mean.
+            for metric_name, value in paired_values.items():
+                if value is not None:
+                    values_by_model[model][metric_name].append(value)
     print("BASELINE_METRIC_AGGREGATE " + json.dumps({
         "family": context["family"],
         "baseline": FAMILIES[context["family"]]["baseline"],
@@ -595,6 +617,16 @@ def verify_checkpoint_compatibility(
                 *(f"n_subjects_{name}" for name in METRICS),
             ]:
                 a, b = current[field], saved[field]
+                # Older checkpoints stored NaN-poisoned fold means and counted
+                # undefined empty-mask folds as subjects. Permit only this known
+                # nontarget-metric migration here; the full replay below verifies
+                # offsets and all unaffected metrics before repairing those fields.
+                legacy_nontarget_field = field in {
+                    "delta_vs_baseline_nontarget",
+                    "n_subjects_delta_vs_baseline_nontarget",
+                }
+                if legacy_nontarget_field and not np.isfinite(float(b)) and np.isfinite(float(a)):
+                    continue
                 if isinstance(a, (int, np.integer)) and isinstance(b, (int, np.integer)):
                     matched = int(a) == int(b)
                 else:
@@ -728,6 +760,97 @@ def run_simulation(
             import os
             os.fsync(handle.fileno())
         temporary.replace(checkpoint_path)
+
+    # Migrate legacy checkpoints whose nontarget fold means were poisoned by
+    # empty held-out masks. Replay the exact seeded offsets and update only the
+    # affected metric/count fields; all other saved replicate metrics remain
+    # byte-for-byte represented by their original values.
+    needs_nontarget_repair = any(
+        not np.isfinite(float(row.get("delta_vs_baseline_nontarget", np.nan)))
+        for row in simulation_rows
+    )
+    if needs_nontarget_repair:
+        completed = start_iteration - 1
+        print(
+            f"CHECKPOINT_NONTARGET_REPAIR_START completed_replicates={completed}",
+            flush=True,
+        )
+        saved_audit = {
+            int(row["iteration"]): row for row in offset_audit
+        }
+        saved_by_key = {
+            (int(row["iteration"]), str(row["model_family"]), str(row["model"])): row
+            for row in simulation_rows
+        }
+        replay_rng = np.random.default_rng(seed)
+        repaired_records = 0
+        for iteration in range(1, completed + 1):
+            shifted_values, offsets = shift_predictor_matrix(
+                raw, replay_rng, block_shift_plan
+            )
+            audit = saved_audit.get(iteration)
+            if audit is None:
+                raise ValueError(
+                    f"Checkpoint missing offset audit during nontarget repair at {iteration}"
+                )
+            offsets_sha256 = hashlib.sha256(
+                json.dumps(offsets, sort_keys=True).encode("utf-8")
+            ).hexdigest()
+            if offsets_sha256 != audit.get("offsets_sha256"):
+                raise ValueError(
+                    f"Checkpoint offset sequence differs during nontarget repair "
+                    f"at replicate {iteration}"
+                )
+            for family, context in contexts.items():
+                model_positions = [PREDICTORS.index(name) for name in context["models"]]
+                selected_positions = raw.index.get_indexer(context["row_indices"])
+                X_shifted = shifted_values[np.ix_(selected_positions, model_positions)]
+                replay_rows = evaluate_family_fast(context, X_shifted)
+                for current in replay_rows:
+                    key = (iteration, str(current["model_family"]), str(current["model"]))
+                    saved = saved_by_key.get(key)
+                    if saved is None:
+                        raise ValueError(
+                            f"Checkpoint missing model record during repair: {key}"
+                        )
+                    for field in (
+                        "delta_vs_baseline_all",
+                        "delta_vs_baseline_target",
+                        "improvement_vs_null_all",
+                    ):
+                        if not np.isclose(
+                            float(saved[field]), float(current[field]),
+                            rtol=1e-8, atol=1e-10, equal_nan=True,
+                        ):
+                            raise ValueError(
+                                f"Unaffected checkpoint metric changed during repair: "
+                                f"replicate={iteration} key={key} field={field}"
+                            )
+                    saved["delta_vs_baseline_nontarget"] = current[
+                        "delta_vs_baseline_nontarget"
+                    ]
+                    saved["n_subjects_delta_vs_baseline_nontarget"] = current[
+                        "n_subjects_delta_vs_baseline_nontarget"
+                    ]
+                    repaired_records += 1
+            if iteration % 100 == 0 or iteration == completed:
+                print(
+                    f"CHECKPOINT_NONTARGET_REPAIR_PROGRESS {iteration}/{completed}",
+                    flush=True,
+                )
+        if any(
+            not np.isfinite(float(row["delta_vs_baseline_nontarget"]))
+            for row in simulation_rows
+        ):
+            raise ValueError(
+                "Nontarget metric repair left non-finite checkpoint records"
+            )
+        print(
+            f"CHECKPOINT_NONTARGET_REPAIR_PASS repaired_records={repaired_records} "
+            f"replicates={completed}",
+            flush=True,
+        )
+        save_checkpoint(start_iteration)
 
     if fingerprint_verified:
         # Promote the verified current fingerprint immediately, so later
