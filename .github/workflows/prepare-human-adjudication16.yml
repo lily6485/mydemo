@@ -43,7 +43,7 @@ jobs:
           guide = out_dir / "HUMAN_ADJUDICATION_PROTOCOL16.md"
 
           with queue.open("r", encoding="utf-8-sig", newline="") as f:
-              rows = list(csv.DictReader(f, delimiter="\\t"))
+              rows = list(csv.DictReader(f, delimiter="\t"))
               fields = list(rows[0].keys()) if rows else []
 
           if not rows or not fields:
@@ -70,7 +70,7 @@ jobs:
                   fields.append(name)
 
           with form.open("w", encoding="utf-8", newline="") as f:
-              writer = csv.DictWriter(f, fieldnames=fields, delimiter="\\t", lineterminator="\\n")
+              writer = csv.DictWriter(f, fieldnames=fields, delimiter="\t", lineterminator="\n")
               writer.writeheader()
               for row in rows:
                   for name in additions:
