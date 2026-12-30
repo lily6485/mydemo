@@ -55,8 +55,11 @@ jobs:
           printf '%s\n' "$summary" > /tmp/pytest_summary16.txt
           echo "Private pytest execution finished; detailed output is stored only in the private repository."
           echo "PYTEST_EXIT_CODE=$code"
-          echo "PYTEST_SUMMARY_AVAILABLE=$([[ "$summary" != "No pytest summary line was produced." ]] && echo yes || echo no)"
-          if [[ "$code" -ne 0 ]]; then exit "$code"; fi
+          echo "PYTEST_SUMMARY_AVAILABLE=$([[ "$summary" != "Pytest produced no textual output." ]] && echo yes || echo no)"
+          if [[ "$code" -ne 0 ]]; then
+            sed -E 's/sub-[0-9]{3}/SUBJECT_REDACTED/g' /tmp/pytest16.log | tail -n 80
+            exit "$code"
+          fi
 
       - name: Persist test report and full log to private repository
         if: always()
@@ -89,8 +92,10 @@ jobs:
           if git -C private-source diff --cached --quiet; then
             echo "Private report unchanged; no commit needed."
           else
-            git -C private-source remote set-url origin "https://x-access-token:${PRIVATE_REPO_TOKEN}@github.com/lily6485/CogSci-16.git"
+            git -C private-source remote set-url origin "https://x-access-token:$PRIVATE_REPO_TOKEN@github.com/lily6485/CogSci-16.git"
             git -C private-source commit -m "Store public-runner code validation 16"
+            git -C private-source fetch origin main >/dev/null 2>&1
+            git -C private-source rebase origin/main >/dev/null 2>&1
             git -C private-source push origin HEAD:main >/dev/null 2>&1
             echo "Private test report persisted."
           fi
