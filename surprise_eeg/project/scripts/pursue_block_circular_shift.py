@@ -203,9 +203,12 @@ def build_family_context(
             "yte": yte,
             "target_tr": target_tr,
             "target_te": target_te,
-            "pinv_Ntr": np.linalg.pinv(Ntr),
+            # Retain only the small nuisance Gram inverse, not the much larger
+            # p-by-ntrain pseudoinverse for every held-out participant.
+            # This removes the dominant O(subjects * trials * nuisance_cols)
+            # retained allocation while preserving fold-specific coding.
+            "gram_inv": np.linalg.pinv(Ntr.T @ Ntr),
             "Nty": Ntr.T @ ytr,
-            "Nte_y": Nte,
             "rt_median": rt_median,
             "columns": columns,
         })
@@ -235,7 +238,8 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
         target_tr, target_te = fold["target_tr"], fold["target_te"]
         Xtr = X[fold["train_idx"]]
         Xte = X[fold["test_idx"]]
-        bx = fold["pinv_Ntr"] @ Xtr
+        gram_inv = fold["gram_inv"]
+        bx = gram_inv @ (Ntr.T @ Xtr)
         xrtr = Xtr - Ntr @ bx
         xrte = Xte - Nte @ bx
 
@@ -265,14 +269,19 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
         C = np.transpose(C, (0, 2, 1))    # models x observations x 2
         Cte = np.stack([Ate.T, Bte.T], axis=1)
         Cte = np.transpose(Cte, (0, 2, 1))
-        pinvN = fold["pinv_Ntr"]
-        nuisance_C = np.einsum("pn,mnk->mpk", pinvN, C)
+        # Project candidate columns off the nuisance space using only the
+        # small p-by-p Gram inverse. Never materialize/store pinv(Ntr), whose
+        # dimensions are nuisance_columns x training_trials for every fold.
+        NtrC = np.einsum("np,mnk->mpk", Ntr, C)
+        nuisance_C = np.einsum("pq,mqk->mpk", gram_inv, NtrC)
         C_res = C - np.einsum("np,mpk->mnk", Ntr, nuisance_C)
-        y_res = ytr - Ntr @ (pinvN @ ytr)
+        y_res = ytr - Ntr @ (gram_inv @ fold["Nty"])
         gram2 = np.einsum("mnk,mnl->mkl", C_res, C_res)
         rhs2 = np.einsum("mnk,n->mk", C_res, y_res)
         gamma = np.einsum("mkl,ml->mk", np.linalg.pinv(gram2), rhs2)
-        beta_nuisance = np.einsum("pn,mn->mp", pinvN, ytr[None, :] - np.einsum("mnk,mk->mn", C, gamma))
+        Cgamma = np.einsum("mnk,mk->mn", C, gamma)
+        nuisance_rhs = fold["Nty"][None, :] - np.einsum("np,mn->mp", Ntr, Cgamma)
+        beta_nuisance = np.einsum("pq,mq->mp", gram_inv, nuisance_rhs)
         pred = np.einsum("np,mp->nm", Nte, beta_nuisance) + np.einsum("mnk,mk->nm", Cte, gamma)
         pred[:, ~valid] = np.nan
         if not valid[baseline_idx]:
@@ -280,7 +289,7 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
                 f"Frozen baseline {models[baseline_idx]} is not identifiable "
                 f"in {context['family']} fold {fold['subject']}"
             )
-        null_pred = Nte @ (fold["pinv_Ntr"] @ ytr)
+        null_pred = Nte @ (gram_inv @ fold["Nty"])
         row = {"subject": fold["subject"], "predictions": pred,
                "observed": yte, "target": target_te, "null_prediction": null_pred}
         per_subject.append(row)
