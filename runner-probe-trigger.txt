@@ -1,1 +1,1 @@
-Trigger extraction with exclusive-end sample schema support.
+Extract priority constant runs for all four screenshot-review participants.
