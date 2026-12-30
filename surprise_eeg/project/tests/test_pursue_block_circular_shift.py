@@ -117,7 +117,7 @@ def test_sparse_nuisance_builder_matches_frozen_dense_builder():
     train = raw[raw.subject.ne("sub-0003")].copy()
     test = raw[raw.subject.eq("sub-0003")].copy()
     for include_same in (False, True):
-        dense_tr, dense_te, dense_median, dense_columns = make_purse_nuisance(
+        dense_tr, dense_te, dense_median, dense_columns = make_pursue_nuisance(
             train, test, include_same_category=include_same
         )
         sparse_tr, sparse_te, sparse_median, sparse_columns = make_pursue_nuisance_sparse(
