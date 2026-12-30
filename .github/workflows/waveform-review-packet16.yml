@@ -119,6 +119,14 @@ jobs:
           else
             git commit -m "Add private all-channel waveform review packet 16" >/tmp/commit16.log 2>&1
             git remote add persist "https://x-access-token:$PRIVATE_REPO_TOKEN@github.com/lily6485/CogSci-16.git"
+            if ! git fetch persist main >/tmp/fetch16.log 2>&1; then
+              echo "Private report branch refresh failed."
+              exit 6
+            fi
+            if ! git rebase persist/main >/tmp/rebase16.log 2>&1; then
+              echo "Private report rebase failed."
+              exit 6
+            fi
             if ! git push persist HEAD:main >/tmp/push16.log 2>&1; then
               echo "Private review packet persistence failed."
               exit 6
@@ -132,5 +140,5 @@ jobs:
           set +e
           if [[ -d frozen_source/.git ]]; then datalad -C frozen_source drop --what all --reckless availability >/tmp/drop16.log 2>&1; fi
           rm -rf frozen_source cogsci16/.pytest_cache cogsci16/src/cogsci16.egg-info
-          rm -f /tmp/apt16.log /tmp/clone16.log /tmp/checkout16.log /tmp/datalad-get16.log /tmp/render-waveform-review16.log /tmp/commit16.log /tmp/push16.log /tmp/drop16.log
+          rm -f /tmp/apt16.log /tmp/clone16.log /tmp/checkout16.log /tmp/datalad-get16.log /tmp/render-waveform-review16.log /tmp/commit16.log /tmp/fetch16.log /tmp/rebase16.log /tmp/push16.log /tmp/drop16.log
           echo "Temporary source data cleanup attempted."
