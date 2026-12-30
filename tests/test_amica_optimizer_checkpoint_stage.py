@@ -9,6 +9,7 @@ import numpy as np
 from scripts.patch_amica_checkpoint_support import (
     patch_likelihood_increment_counter,
     patch_rng_restore_at_optimizer_boundary,
+    patch_leave_iteration,
 )
 from scripts.run_amica_optimizer_checkpoint_stage import (
     AMICA_COMMIT,
@@ -27,6 +28,18 @@ from scripts.run_amica_optimizer_checkpoint_stage import (
     migrate_legacy_likelihood_checkpoint,
     recompute_min_dll_counter,
 )
+
+def test_terminal_iteration_checkpoint_patch_records_evaluated_leave_boundary():
+    source = """   if (leave) then
+      exit
+   end if
+"""
+    patched = patch_leave_iteration(source)
+    assert "if (myrank == 0) last_completed_iter = iter" in patched
+    assert patched.count("if (leave) then") == 1
+    with pytest.raises(ValueError, match="expected exactly one source anchor"):
+        patch_leave_iteration(patched)
+
 
 def test_rng_restore_is_reapplied_after_initialization_at_optimizer_boundary(tmp_path):
     source = tmp_path / "amica17.f90"
