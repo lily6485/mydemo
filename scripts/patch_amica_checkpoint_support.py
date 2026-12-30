@@ -97,6 +97,8 @@ def patch_rng_restore_at_optimizer_boundary(source_dir: Path) -> None:
     """Re-apply the saved RNG after all model/block initialization, just before optimization."""
     source_path = source_dir / "amica17.f90"
     source = source_path.read_text(encoding="utf-8")
+    if source.count("call restore_checkpoint_rng") != 1:
+        raise ValueError("Source is already runtime-patched or lacks the original RNG restore call")
     anchor = """!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 if (segment_end_iter <= 0) segment_end_iter = max_iter
 """
