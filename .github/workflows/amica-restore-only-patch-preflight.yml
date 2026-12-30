@@ -1,0 +1,44 @@
+name: AMICA restore-only source patch preflight
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/amica-restore-only-patch-preflight.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect-patch:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out workflow definition
+        uses: actions/checkout@v4
+      - name: Check out pinned checkpoint tooling
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/mydemo
+          ref: cf0d5b6151daa6c558566e7b5fab085b319cb31f
+          path: checkpoint-tooling
+      - name: Check out pinned upstream AMICA
+        uses: actions/checkout@v4
+        with:
+          repository: sccn/amica
+          ref: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+          path: upstream-amica
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+      - name: Install source preflight dependency
+        run: python -m pip install numpy==2.4.6
+      - name: Print exact restore-only source delta
+        env:
+          PYTHONPATH: ${{ github.workspace }}/checkpoint-tooling
+        run: |
+          set -euo pipefail
+          python checkpoint-tooling/scripts/preflight_amica_restore_only_source.py --upstream-source-dir upstream-amica
+      - name: Clean temporary checkouts
+        if: always()
+        run: rm -rf checkpoint-tooling upstream-amica
