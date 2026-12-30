@@ -27,7 +27,7 @@
     "block_offset_records": 10,
     "checks": "44 unit tests passed including fold-specific FWL/Gram-inverse parity against frozen fit_fold; two real participant preprocessing; one complete-block circular-shift replicate; report and streamed block-offset output validation"
   },
-  "formal_dispatch_note": "Formal 2000-replicate run authorized after memory-reduced LOSO solver passed numerical parity, 44 unit tests and real-data smoke; execute only in this public repository.",
+  "formal_dispatch_note": "Dispatch the unchanged formal 2,000-replicate run after memory optimization commit 02b930f143467e243d66f338a44ba9f681b72ed6 passed 44 unit tests, fold-level numerical parity checks, and two-real-subject smoke validation run 52645347270. Preserve seed 20261229 and all frozen protocol rules.",
   "optimization_branch": "compute/pursue-loso-checkpoint-opt",
   "optimization_commit": "02b930f143467e243d66f338a44ba9f681b72ed6",
   "optimization": {
