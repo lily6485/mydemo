@@ -114,10 +114,8 @@ jobs:
           PYTHONUNBUFFERED=1 python -m scripts.pursue_block_circular_shift \
             --results-dir "$RUNNER_TEMP/pursue_full" \
             --output-dir "$RUNNER_TEMP/pursue_circular_shift" \
-            --reps 2000 --seed 20261229 >"$log" 2>&1 &
-          compute_pid=$!
-          wait "$compute_pid"
-          status=$?
+            --reps 2000 --seed 20261229 2>&1 | tee "$log"
+          status=${PIPESTATUS[0]}
           set -e
           kill "$monitor_pid" 2>/dev/null || true
           wait "$monitor_pid" 2>/dev/null || true
