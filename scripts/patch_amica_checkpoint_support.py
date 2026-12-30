@@ -93,6 +93,25 @@ def patch_likelihood_increment_counter(text: str) -> str:
     return replace_once(text, anchor, replacement, "non-negative likelihood increment counter")
 
 
+def patch_rng_restore_at_optimizer_boundary(source_dir: Path) -> None:
+    """Re-apply the saved RNG after all model/block initialization, just before optimization."""
+    source_path = source_dir / "amica17.f90"
+    source = source_path.read_text(encoding="utf-8")
+    anchor = """!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+if (segment_end_iter <= 0) segment_end_iter = max_iter
+"""
+    addition = """if (resume_iter > 0) then
+   if (myrank == 0) call restore_checkpoint_rng
+   call MPI_BARRIER(MPI_COMM_WORLD, ierr)
+end if
+
+""" + anchor
+    source_path.write_text(
+        replace_once(source, anchor, addition, "final pre-optimizer RNG restore boundary"),
+        encoding="utf-8",
+    )
+
+
 def patch_source(
     text: str, *, terminal_iteration_checkpoint_fix: bool = True,
     likelihood_counter_fix: bool = True,
