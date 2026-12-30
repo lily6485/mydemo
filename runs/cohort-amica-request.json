@@ -1,5 +1,5 @@
 {
-  "request_id": "primary64-targeted-exact-state-recovery-sub079-stage-2000-v11",
+  "request_id": "primary64-targeted-exact-state-recovery-sub079-stage-2400-v12",
   "participant_cohort": "configs/primary_amica_cohort.json",
   "dataset_commit": "2b2929557878cbd1278c7ef5281f6f875b74152a",
   "amica_commit": "2b364cd4a995c057a06409de55f0b8ada8a0f1d8",
@@ -70,7 +70,7 @@
     "sub-097",
     "sub-098"
   ],
-  "exclusion_reason": "Continue sub-079 only from its privately archived exact optimizer and Fortran RNG checkpoint at cumulative iteration 2000. sub-096 is excluded from this execution only because its latest exact-state stage reached the likelihood-increment stop threshold at iteration 1368 but the archived summary explicitly fails technical Gate A and fit usability; retain its complete private archive and investigate numerical likelihood-decrease warnings before any component review. The frozen primary cohort remains all 64 participants; execution exclusions are not scientific exclusions. All computation remains on public runners; the private repository is archive/checkpoint destination only.",
+  "exclusion_reason": "Continue sub-079 only from its privately archived exact optimizer and Fortran RNG checkpoint at cumulative iteration 2400. The v11 stage restored the exact optimizer and RNG state at iteration 2000, completed iterations 2001-2400 on the full continuous recording, and showed steadily improving likelihood but did not meet the unchanged convergence criteria (stop_reason=max_iter_or_unknown_exit; convergence_criteria_met=false; technical_gate_a_complete=false). Continue in another 400-iteration exact-state stage without changing model equations, convergence thresholds, preprocessing, cohort membership, or the 100000 total iteration cap. sub-096 remains excluded from this execution only because its prior exact-state stage reached the likelihood-increment stop threshold at iteration 1368 but failed technical Gate A and fit usability; fix and regression-test the likelihood-decrease counter before resuming it. The frozen primary cohort remains all 64 participants; execution exclusions are not scientific exclusions. All computation remains on public runners; the private repository is archive/checkpoint destination only.",
   "checkpoint_policy": "one private branch per participant; exact optimizer and Fortran RNG state; fixed total_iter_cap 100000; 400-iteration stages",
   "raw_eeg_transfer": false,
   "prepared_fdt_transfer": false,
