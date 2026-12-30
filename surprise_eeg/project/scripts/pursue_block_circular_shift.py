@@ -284,7 +284,7 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
         ).transpose(1, 0, 2)
         nuisance_C = np.einsum("pq,mqk->mpk", gram_inv, NtrC)
         Ntr_nuisance_C = np.stack(
-            [np.asarray(Ntr @ nuisance_C[:, :, k]) for k in range(2)], axis=2
+            [np.asarray(Ntr @ nuisance_C[:, :, k].T) for k in range(2)], axis=2
         ).transpose(1, 0, 2)
         C_res = C - Ntr_nuisance_C
         y_res = ytr - np.asarray(Ntr @ (gram_inv @ fold["Nty"])).ravel()
