@@ -24,6 +24,6 @@
   "automatic_exclusion": false,
   "run_amica": false,
   "request_revision": 5,
-  "note": "Generate separate human-review windows for sub-096 P1 longest repeated-value run and POz peak, in addition to the prior four-participant review; no automatic exclusion and no AMICA.",
-  "revision": 7
+  "note": "Generate SOP-required beginning, middle, and end raw context plots and trace excerpts for each of the four CogSci-16 flagged participants, in addition to the targeted anomaly windows. No automatic exclusion, no AMICA.",
+  "revision": 8
 }
