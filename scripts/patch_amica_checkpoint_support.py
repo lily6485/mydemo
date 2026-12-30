@@ -19,13 +19,15 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
     return text.replace(old, new, 1)
 
 
-def patch_header(text: str) -> str:
+def patch_header(text: str, *, restore_only: bool = False) -> str:
     anchor = "integer :: numdecs = 0, maxdecs = 5, numrestarts = 0, maxrestarts = 3, restartiter = 10, histstep = 10\ninteger :: numincs = 0, maxincs = 5\n"
     addition = anchor + (
         "integer :: resume_iter = 0, segment_end_iter = 0, last_completed_iter = 0\n"
-        "integer :: resume_numeigs = 0, restore_only = 0\n"
+        "integer :: resume_numeigs = 0\n"
         "double precision :: resume_sldet = 0.0\n"
     )
+    if restore_only:
+        addition = addition.replace("integer :: resume_numeigs = 0\\n", "integer :: resume_numeigs = 0, restore_only = 0\\n")
     return replace_once(text, anchor, addition, "header checkpoint counters")
 
 
@@ -499,7 +501,7 @@ def apply_patch(
         likelihood_counter_fix=likelihood_counter_fix,
         restore_only=restore_only,
     )
-    header = patch_header(header_path.read_text(encoding="utf-8"))
+    header = patch_header(header_path.read_text(encoding="utf-8"), restore_only=restore_only)
     (output_dir / "amica17.f90").write_text(source, encoding="utf-8")
     (output_dir / "amica17_header.f90").write_text(header, encoding="utf-8")
     # Keep the remaining pinned source modules byte-for-byte unchanged.
