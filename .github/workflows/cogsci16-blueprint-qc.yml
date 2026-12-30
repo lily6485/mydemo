@@ -304,7 +304,7 @@ jobs:
               longest=max(d["repeated_value_runs"],key=lambda x:x["longest_equal_adjacent_pairs"],default={})
               rows.append({"participant_id":p,"peak_channel":d["global_peak"]["channel"],"peak_abs_uV":d["global_peak"]["abs_uV"],"peak_time_seconds":d["global_peak"]["time_seconds"],"longest_repeat_channel":longest.get("channel",""),"longest_repeat_pairs":longest.get("longest_equal_adjacent_pairs",0),"window_start_seconds":d["plotted_window"]["start_seconds"],"window_stop_seconds":d["plotted_window"]["stop_seconds"],"automatic_exclusion":False})
           with (root/"waveform_review_cohort_summary.tsv").open("w",newline="") as f:
-              w=csv.DictWriter(f,fieldnames=list(rows[0]),delimiter="\\t"); w.writeheader(); w.writerows(rows)
+              w=csv.DictWriter(f,fieldnames=list(rows[0]),delimiter="\t"); w.writeheader(); w.writerows(rows)
           PY
       - name: Archive derived materials in private CogSci-16
         env:
