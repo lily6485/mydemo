@@ -1,1 +1,1 @@
-Trigger schema inspection for private interval extraction.
+Trigger extraction with exclusive-end sample schema support.
