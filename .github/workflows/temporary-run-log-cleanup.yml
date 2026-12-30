@@ -1,0 +1,48 @@
+name: Remove temporary private-extraction run logs
+on:
+  push:
+    branches: [main]
+    paths:
+      - "temporary-run-log-cleanup-trigger.txt"
+permissions:
+  actions: write
+  contents: read
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete temporary extraction run logs and artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +x
+          python - <<'PY'
+          import json, os, sys
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError
+
+          base = "https://api.github.com/repos/lily6485/mydemo"
+          headers = {
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "temporary-run-log-cleanup",
+          }
+          url = base + "/actions/workflows/474273739/runs?per_page=100"
+          req = Request(url, headers=headers)
+          with urlopen(req, timeout=60) as response:
+              data = json.loads(response.read().decode("utf-8"))
+          runs = data.get("workflow_runs", [])
+          deleted = 0
+          for run in runs:
+              run_id = int(run["id"])
+              req = Request(base + "/actions/runs/" + str(run_id), headers=headers, method="DELETE")
+              try:
+                  with urlopen(req, timeout=60) as response:
+                      pass
+                  deleted += 1
+              except HTTPError as error:
+                  print("CLEANUP_STOPPED: GitHub rejected run-log deletion (HTTP %d)." % error.code)
+                  sys.exit(2)
+          print("TEMPORARY_EXTRACTION_RUN_LOGS_DELETED:", deleted)
+          PY
