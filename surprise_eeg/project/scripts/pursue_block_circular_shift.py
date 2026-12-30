@@ -765,9 +765,26 @@ def run_simulation(
             null = pd.to_numeric(subset[metric_name], errors="coerce").dropna().to_numpy(float)
             observed_value = float(obs[metric_name])
             if not len(null) or not np.isfinite(observed_value):
+                family_context = contexts[str(obs["model_family"])]
+                target_values = family_context["data"]["target"].to_numpy(bool)
+                diagnostic = {
+                    "family": str(obs["model_family"]),
+                    "model": str(obs["model"]),
+                    "metric": metric_name,
+                    "observed_value": observed_value,
+                    "null_finite_n": int(len(null)),
+                    "null_rows": int(len(subset)),
+                    "null_nan_n": int(pd.to_numeric(subset[metric_name], errors="coerce").isna().sum()),
+                    "observed_n_subjects": int(obs.get(f"n_subjects_{metric_name}", -1)),
+                    "n_context_rows": int(len(target_values)),
+                    "n_target_rows": int(target_values.sum()),
+                    "n_nontarget_rows": int((~target_values).sum()),
+                    "target_status_counts": family_context["data"]["target_status"].astype(str).value_counts().to_dict(),
+                }
+                print("NULL_SUMMARY_DIAGNOSTIC " + json.dumps(diagnostic, ensure_ascii=False), flush=True)
                 raise ValueError(
                     f"Cannot summarize null distribution for {obs['model_family']}/"
-                    f"{obs['model']}/{metric_name}"
+                    f"{obs['model']}/{metric_name}; diagnostic={json.dumps(diagnostic, ensure_ascii=False)}"
                 )
             summary_rows.append({
                 "model_family": obs["model_family"],
