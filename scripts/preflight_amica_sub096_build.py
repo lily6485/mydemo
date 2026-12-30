@@ -39,7 +39,7 @@ EXPECTED = {
         "amica17.f90": "05a73070941efa87dbb57e0db8972443c0e1672a753fb158f1800bf1386eacaf",
         "amica17_header.f90": "a41ed63c6996cf736ad4ae41e560b8ec5c20e3242d94330c6fd32aaf9c0d0c31",
         "funmod2.f90": "fa4998d4de330e83d3df15b5f3b8e5018a6bbabb8aabf496dfef48ff4daf4858",
-        "vrda_gnu_compat.f90": "e745a64326dcc4258fd5c9cce389b252b504463d7a5a63c5b7d3022c0",
+        "vrda_gnu_compat.f90": "e745a64326dcc4258fd5c9ff675783ee389b252b504463d7a5a63c5b7d3022c0",
     },
 }
 
