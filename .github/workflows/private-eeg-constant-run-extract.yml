@@ -77,7 +77,7 @@ jobs:
                   print("STOP: compressed source was not returned as raw gzip bytes.")
                   sys.exit(4)
 
-              reader = csv.DictReader(io.StringIO(decoded), delimiter="\\t")
+              reader = csv.DictReader(io.StringIO(decoded), delimiter="\t")
               original_fields = reader.fieldnames or []
               keys = {norm(x): x for x in original_fields}
               channel_key = next((keys[k] for k in ("channel", "chan", "channelname", "label") if k in keys), None)
@@ -90,7 +90,7 @@ jobs:
 
               fields = original_fields + ["participant", "review_scope"]
               if writer is None:
-                  writer = csv.DictWriter(out, fieldnames=fields, delimiter="\\t", lineterminator="\\n")
+                  writer = csv.DictWriter(out, fieldnames=fields, delimiter="\t", lineterminator="\n")
                   writer.writeheader()
               elif fields != writer.fieldnames:
                   print("STOP: source table schemas differ.")
