@@ -17,6 +17,7 @@ from scripts.pursue_block_circular_shift import (
     make_pursue_nuisance_sparse,
     materialize_fold_nuisance,
     verify_checkpoint_compatibility,
+    finite_metric_difference,
 )
 
 
@@ -44,6 +45,15 @@ def make_raw(n_subjects=2):
                     row[name] = float(rng.normal())
                 rows.append(row)
     return pd.DataFrame(rows)
+
+
+def test_finite_metric_difference_skips_empty_mask_without_zero_substitution():
+    y = np.array([1.0, 2.0, 3.0])
+    prediction = np.array([1.5, 2.5, 3.5])
+    baseline = np.array([1.0, 2.0, 3.0])
+    assert finite_metric_difference(y, baseline, prediction, np.zeros(3, dtype=bool)) is None
+    assert finite_metric_difference(y, baseline, baseline) == 0.0
+    assert finite_metric_difference(y, baseline, prediction) == pytest.approx(-0.25)
 
 
 def test_validate_requires_complete_original_five_by_forty_blocks():
