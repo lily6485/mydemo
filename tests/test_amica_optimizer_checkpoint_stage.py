@@ -20,6 +20,8 @@ from scripts.run_amica_optimizer_checkpoint_stage import (
     validate_previous_checkpoint,
     validate_resume_restore_log,
     patch_initial_random_seed,
+    migrate_legacy_likelihood_checkpoint,
+    recompute_min_dll_counter,
 )
 
 def test_checkpoint_patch_profile_requires_exact_source_fingerprint():
@@ -269,3 +271,143 @@ def test_negative_likelihood_increment_does_not_count_as_small_improvement():
 def test_likelihood_increment_counter_patch_requires_exact_single_anchor():
     with pytest.raises(ValueError, match="expected exactly one source anchor"):
         patch_likelihood_increment_counter("no matching AMICA source block")
+
+
+def _make_legacy_migration_fixture(root: Path):
+    import hashlib
+
+    root.mkdir()
+    state = {
+        "completed_iter": "4", "numeigs": "1", "sldet": "-1.25",
+        "numrej": "0", "numdecs": "1", "numincs": "6",
+        "numrestarts": "0", "lrate": "0.0078125", "lrate0": "0.01",
+        "rholrate": "0.0001", "rholrate0": "0.0007", "newtrate": "0.015625",
+    }
+    (root / "checkpoint_state.txt").write_text(
+        "".join(f"{key} {value}\\n" for key, value in state.items()), encoding="ascii"
+    )
+    (root / "checkpoint_rng_state.txt").write_text("2\\n123\\n-456\\n", encoding="ascii")
+    ll = np.array([-1.0, -0.99999999995, -0.99999999994, -0.99999999993,
+                   -1.0001, 0.0], dtype="<f8")
+    ll.tofile(root / "LL")
+    names = ("A", "W", "S", "mean", "c", "gm", "alpha", "mu", "sbeta", "rho", "comp_list")
+    for name in names:
+        (root / name).write_bytes((name + "-protected").encode("ascii"))
+    legacy_hashes = {
+        "amica17.f90": "a" * 64, "amica17_header.f90": "b" * 64,
+        "funmod2.f90": "c" * 64, "vrda_gnu_compat.f90": "d" * 64,
+    }
+    hashes = {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in root.iterdir() if path.is_file()
+    }
+    (root / "sha256_manifest.json").write_text(json.dumps(hashes), encoding="utf-8")
+    state_hash = hashlib.sha256((root / "checkpoint_state.txt").read_bytes()).hexdigest()
+    rng_hash = hashlib.sha256((root / "checkpoint_rng_state.txt").read_bytes()).hexdigest()
+    summary = {
+        "participant_id": "sub-096", "dataset_git_commit": DATASET_COMMIT,
+        "upstream_amica_commit": AMICA_COMMIT, "full_recording": True,
+        "amica_input_sha256": "e" * 64, "optimizer_checkpoint_mode": "exact_state_v1",
+        "optimizer_checkpoint_version": 1, "total_iteration_cap": 6,
+        "checkpoint_patch_profile": "legacy", "convergence_criteria_met": True,
+        "stop_reason": "likelihood_increment_threshold",
+        "legacy_terminal_iteration_reconciled": True,
+        "patched_source_sha256": legacy_hashes, "optimizer_iteration_end": 4,
+        "cumulative_stage_iteration_count": 4, "runtime_thresholds": {"min dll": 1e-10},
+        "optimizer_state_values": state.copy(), "checkpoint_state_sha256": state_hash,
+        "checkpoint_rng_state_sha256": rng_hash,
+        "output_sha256": {"checkpoint_state.txt": state_hash},
+        "fit_usable_for_component_review": False,
+    }
+    (root / "amica_stage_summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    return legacy_hashes, state, hashes
+
+
+def test_recompute_min_dll_counter_resets_on_negative_and_large_increments():
+    ll = np.array([-1.0, -0.99999999995, -0.99999999994, -1.0,
+                   -0.99999999995, -0.99999999994], dtype=float)
+    assert recompute_min_dll_counter(ll, 6, 1e-10) == 2
+
+
+def test_legacy_checkpoint_migration_changes_only_counter_and_audit_metadata(tmp_path):
+    import hashlib
+
+    source = tmp_path / "legacy"
+    destination = tmp_path / "migrated"
+    legacy_hashes, old_state, _ = _make_legacy_migration_fixture(source)
+    migrated_hashes = dict(legacy_hashes, amica17_f90_migrated="f" * 64)
+    audit = migrate_legacy_likelihood_checkpoint(
+        source, destination, participant_id="sub-096", input_sha="e" * 64,
+        total_cap=6, legacy_source_hashes=legacy_hashes,
+        migrated_source_hashes=migrated_hashes,
+    )
+    new_state = parse_checkpoint_state(destination / "checkpoint_state.txt")
+    assert new_state["numincs"] == "0"
+    assert {k: v for k, v in new_state.items() if k != "numincs"} == {
+        k: v for k, v in old_state.items() if k != "numincs"
+    }
+    assert (source / "checkpoint_state.txt").read_text() != (destination / "checkpoint_state.txt").read_text()
+    assert (source / "checkpoint_rng_state.txt").read_bytes() == (destination / "checkpoint_rng_state.txt").read_bytes()
+    for name in ("A", "W", "S", "mean", "c", "gm", "alpha", "mu", "sbeta", "rho", "LL", "comp_list"):
+        assert (source / name).read_bytes() == (destination / name).read_bytes()
+    migrated_summary = json.loads((destination / "amica_stage_summary.json").read_text())
+    original_summary = json.loads((source / "amica_stage_summary.json").read_text())
+    assert original_summary["convergence_criteria_met"] is True
+    assert migrated_summary["convergence_criteria_met"] is False
+    assert migrated_summary["stop_reason"] == "legacy_likelihood_increment_false_positive_reclassified"
+    assert migrated_summary["optimizer_state_values"]["numincs"] == "0"
+    assert migrated_summary["checkpoint_patch_profile"] == "legacy_counter_migrated"
+    assert audit["old_numincs"] == 6 and audit["recomputed_numincs"] == 0
+    manifest = json.loads((destination / "sha256_manifest.json").read_text())
+    assert manifest["checkpoint_state.txt"] == hashlib.sha256(
+        (destination / "checkpoint_state.txt").read_bytes()
+    ).hexdigest()
+
+
+def test_legacy_checkpoint_migration_rejects_source_fingerprint_mismatch(tmp_path):
+    source = tmp_path / "legacy"
+    destination = tmp_path / "migrated"
+    legacy_hashes, _, _ = _make_legacy_migration_fixture(source)
+    wrong = dict(legacy_hashes, **{"amica17.f90": "0" * 64})
+    with pytest.raises(ValueError, match="source fingerprint mismatch"):
+        migrate_legacy_likelihood_checkpoint(
+            source, destination, participant_id="sub-096", input_sha="e" * 64,
+            total_cap=6, legacy_source_hashes=wrong,
+            migrated_source_hashes=legacy_hashes,
+        )
+    assert not destination.exists()
+
+
+def test_legacy_checkpoint_migration_rejects_damaged_ll_history_even_with_updated_manifest(tmp_path):
+    import hashlib
+
+    source = tmp_path / "legacy"
+    destination = tmp_path / "migrated"
+    legacy_hashes, _, _ = _make_legacy_migration_fixture(source)
+    np.array([-1.0, -0.99999999995, 0.0, -0.99999999993, -1.0001, 0.0], dtype="<f8").tofile(source / "LL")
+    manifest = json.loads((source / "sha256_manifest.json").read_text())
+    manifest["LL"] = hashlib.sha256((source / "LL").read_bytes()).hexdigest()
+    (source / "sha256_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="damaged LL history"):
+        migrate_legacy_likelihood_checkpoint(
+            source, destination, participant_id="sub-096", input_sha="e" * 64,
+            total_cap=6, legacy_source_hashes=legacy_hashes,
+            migrated_source_hashes=legacy_hashes,
+        )
+    assert not destination.exists()
+
+
+def test_legacy_checkpoint_migration_refuses_non_false_positive_stop(tmp_path):
+    source = tmp_path / "legacy"
+    destination = tmp_path / "migrated"
+    legacy_hashes, _, _ = _make_legacy_migration_fixture(source)
+    summary_path = source / "amica_stage_summary.json"
+    summary = json.loads(summary_path.read_text())
+    summary["stop_reason"] = "gradient_norm_threshold"
+    summary_path.write_text(json.dumps(summary), encoding="utf-8")
+    with pytest.raises(ValueError, match="provenance mismatch: stop_reason"):
+        migrate_legacy_likelihood_checkpoint(
+            source, destination, participant_id="sub-096", input_sha="e" * 64,
+            total_cap=6, legacy_source_hashes=legacy_hashes,
+            migrated_source_hashes=legacy_hashes,
+        )
