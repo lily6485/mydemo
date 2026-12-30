@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.patch_amica_checkpoint_support import patch_likelihood_increment_counter
 from scripts.run_amica_optimizer_checkpoint_stage import (
     AMICA_COMMIT,
     DATASET_COMMIT,
@@ -238,3 +239,33 @@ def test_resume_restore_log_rejects_missing_exact_state_restore():
         validate_resume_restore_log(
             "Restored AMICA RNG checkpoint with seed vector size 8\n", 400
         )
+
+
+def test_negative_likelihood_increment_does_not_count_as_small_improvement():
+    source = """          if (use_min_dll) then
+              if ((LL(iter) - LL(iter-1)) < min_dll) then
+                  numincs = numincs + 1
+                  if (numincs > maxincs) then
+                     leave = .true.
+                     print *, 'Exiting because likelihood increasing by less than ', min_dll, ' for more than ', maxincs, ' iterations ...'
+                     write(20,"(a,e13.5,a,i6,a)") 'Exiting because likelihood increasing by less than ', min_dll, ' for more than ', maxincs, &
+                          ' iterations ...'
+                 end if
+              else
+                 numincs = 0
+              end if 
+          end if
+"""
+    patched = patch_likelihood_increment_counter(source)
+    assert "(LL(iter) - LL(iter-1)) >= dble(0.0)" in patched
+    assert "(LL(iter) - LL(iter-1)) < min_dll" in patched
+    assert "numincs = numincs + 1" in patched
+    assert "numincs = 0" in patched
+    assert "numincs > maxincs" in patched
+    assert "min_dll" in patched
+    assert "lrate" not in patched
+
+
+def test_likelihood_increment_counter_patch_requires_exact_single_anchor():
+    with pytest.raises(ValueError, match="expected exactly one source anchor"):
+        patch_likelihood_increment_counter("no matching AMICA source block")
