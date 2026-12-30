@@ -10,7 +10,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.patch_amica_checkpoint_support import apply_patch
-from scripts.run_amica_optimizer_checkpoint_stage import (\n    patch_initial_random_seed, prepare_patched_source_profiles, write_gnu_vector_math_compat,\n)
+from scripts.run_amica_optimizer_checkpoint_stage import (
+    patch_initial_random_seed, prepare_patched_source_profiles, write_gnu_vector_math_compat,
+)
 
 def main() -> int:
     p = argparse.ArgumentParser()
