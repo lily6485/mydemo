@@ -368,6 +368,7 @@ def run_simulation(
     simulation_rows = []
     offset_audit = []
     offset_rows = []
+    offset_chunk_files = []
     checkpoint_path = output_dir / ".pursue_circular_shift_checkpoint.pkl"
     output_dir.mkdir(parents=True, exist_ok=True)
     start_iteration = 1
@@ -380,12 +381,23 @@ def run_simulation(
             raise ValueError("Checkpoint cohort dimensions do not match current input")
         simulation_rows = checkpoint["simulation_rows"]
         offset_audit = checkpoint["offset_audit"]
-        offset_rows = checkpoint["offset_rows"]
+        offset_chunk_files = checkpoint.get("offset_chunk_files", [])
         rng.bit_generator.state = checkpoint["rng_state"]
         start_iteration = int(checkpoint["next_iteration"])
         print(f"Resuming at replicate {start_iteration}/{reps}", flush=True)
 
+    def flush_offset_chunk() -> None:
+        if not offset_rows:
+            return
+        chunk_name = f"pursue_circular_shift_block_offsets_part_{len(offset_chunk_files)+1:04d}.tsv.gz"
+        pd.DataFrame(offset_rows).to_csv(
+            output_dir / chunk_name, sep="\t", index=False, compression="gzip"
+        )
+        offset_chunk_files.append(chunk_name)
+        offset_rows.clear()
+
     def save_checkpoint(next_iteration: int) -> None:
+        flush_offset_chunk()
         payload = {
             "seed": seed, "reps": reps, "raw_rows": len(raw),
             "raw_subjects": int(raw.subject.nunique()),
@@ -393,7 +405,7 @@ def run_simulation(
             "rng_state": rng.bit_generator.state,
             "simulation_rows": simulation_rows,
             "offset_audit": offset_audit,
-            "offset_rows": offset_rows,
+            "offset_chunk_files": offset_chunk_files,
         }
         temporary = checkpoint_path.with_suffix(".tmp")
         with temporary.open("wb") as handle:
@@ -434,6 +446,7 @@ def run_simulation(
         if iteration % 25 == 0:
             save_checkpoint(iteration + 1)
 
+    flush_offset_chunk()
     sims = pd.DataFrame(simulation_rows)
     expected_records = reps * sum(len(v["models"]) for v in FAMILIES.values())
     if len(sims) != expected_records:
@@ -486,10 +499,22 @@ def run_simulation(
     pd.DataFrame(offset_audit).to_csv(
         output_dir / "pursue_circular_shift_offset_audit.tsv", sep="\t", index=False
     )
-    pd.DataFrame(offset_rows).to_csv(
-        output_dir / "pursue_circular_shift_block_offsets.tsv.gz",
-        sep=chr(9), index=False, compression="gzip"
-    )
+    block_offset_path = output_dir / "pursue_circular_shift_block_offsets.tsv.gz"
+    if block_offset_path.exists():
+        block_offset_path.unlink()
+    first_chunk = True
+    for chunk_name in offset_chunk_files:
+        chunk_path = output_dir / chunk_name
+        for frame in pd.read_csv(chunk_path, sep="\t", chunksize=100000):
+            frame.to_csv(
+                block_offset_path, sep="\t", index=False,
+                mode="w" if first_chunk else "a", header=first_chunk,
+                compression="gzip",
+            )
+            first_chunk = False
+        chunk_path.unlink()
+    if first_chunk:
+        raise AssertionError("No block-offset audit chunks were written")
     observed.to_csv(output_dir / "pursue_circular_shift_observed_loso.tsv",
                     sep="\t", index=False)
     report = {
