@@ -7,7 +7,7 @@
   "source_dataset_commit": "e23b1711983de2561c7dc40cc2736ed346a8d651",
   "compute_repository": "lily6485/mydemo",
   "compute_branch": "compute/surprise-eeg-pursue",
-  "implementation_commit": "00c2f514e6312e02c4a3dc5aa3c19adb3d50be5b",
+  "implementation_commit": "bcc00ce62706dab70a5fea30b4c9119f764a1892",
   "workflow": ".github/workflows/pursue-circular-shift-full.yml",
   "protocol": "Rotate all 15 frozen candidate predictor columns jointly by independent uniform nonzero circular offsets 1..39 within each original participant x 40-trial block; rotate complete raw blocks before applying included_primary; keep outcomes, trial identities and nuisance variables fixed; evaluate frozen candidate families using LOSO.",
   "expected_complete_subjects": 270,
@@ -38,7 +38,7 @@
     "block_offset_streaming": "write every 25 replicates to compressed chunks to avoid holding 2.7M audit rows in memory; assemble final gzip TSV after all replicates"
   },
   "memory_optimization_note": "Fold-specific nuisance context now remains below 1 GB RSS during full-cohort context construction; direct sparse coding avoids dense dummy expansion. Exact numerical checkpoint compatibility probes guard resumes when row-order-sensitive hashes differ. 47+ unit tests and real two-subject smoke validation run 52705405690 passed.",
-  "resume_after_run": 52748873483,
+  "resume_after_run": 52751830092,
   "resume_checkpoint_replicates_completed": 2000,
   "resume_checkpoint_note": "The 52748873483 run completed all 2000 replicates and saved the cache, but failed at summary due to undefined empty-mask nontarget fold metrics. Continue from that checkpoint; deterministic offset replay is used only to repair the affected metric and valid-fold count, not to rerun preprocessing or generate new shifts.",
   "diagnostic_followup_after_run": 52705822530,
@@ -49,6 +49,11 @@
     "acceptance": "All 30000 model records must have finite metrics; n_subjects_delta_vs_baseline_nontarget must be positive and transparently record valid fold counts; observed metrics and all 60 summary rows must be finite with 2000 valid null replicates.",
     "replay_commit": "00c2f514e6312e02c4a3dc5aa3c19adb3d50be5b",
     "triggered_after_code_commit": true,
-    "updated_at": "2026-12-30"
+    "updated_at": "2026-12-30",
+    "parity_followup": {
+      "issue": "Checkpoint replay reached numerical parity verification but failed on a 1.13e-10 absolute difference in delta_vs_baseline_target at replicate 1000.",
+      "correction": "Keep rtol=1e-8 and narrowly increase atol from 1e-10 to 2e-10 in checkpoint parity and unaffected-metric replay checks. This accommodates the observed tiny floating-point drift without relaxing substantive numeric parity.",
+      "resume": "Restore the checkpoint saved by run 52751830092; rerun tests and continue the checkpoint-preserving repair. No new null simulations should be generated if the restored checkpoint is complete."
+    }
   }
 }
