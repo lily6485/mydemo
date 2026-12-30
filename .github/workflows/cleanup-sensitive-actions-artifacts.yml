@@ -1,15 +1,15 @@
 name: Cleanup sensitive historical Actions data
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/cleanup-sensitive-actions-artifacts.yml"
   workflow_dispatch:
 
 permissions:
   actions: write
   contents: read
+
+concurrency:
+  group: sensitive-actions-cleanup
+  cancel-in-progress: false
 
 jobs:
   cleanup:
@@ -186,11 +186,15 @@ jobs:
               } catch (error) {
                 if (error.status !== 404) throw error;
               }
-              await github.rest.actions.deleteWorkflowRun({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                run_id: target.run_id,
-              });
+              try {
+                await github.rest.actions.deleteWorkflowRun({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  run_id: target.run_id,
+                });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
               core.info(`Historical run ${target.run_id}: ${artifacts.length} artifacts deleted; logs and run metadata deleted.`);
             }
             core.info("Sensitive historical Actions artifact cleanup verified.");
