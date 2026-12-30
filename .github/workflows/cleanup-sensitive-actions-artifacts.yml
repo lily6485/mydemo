@@ -1,0 +1,58 @@
+name: Cleanup sensitive historical Actions data
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/cleanup-sensitive-actions-artifacts.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete participant-level artifacts and old run logs
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const targets = [
+              { run_id: 52706772788, expected: 61 },
+              { run_id: 52747050302, expected: 1 },
+            ];
+
+            for (const target of targets) {
+              const artifacts = await github.paginate(
+                github.rest.actions.listWorkflowRunArtifacts,
+                { owner: context.repo.owner, repo: context.repo.repo, run_id: target.run_id, per_page: 100 }
+              );
+              if (artifacts.length !== target.expected) {
+                core.setFailed(`Unexpected artifact count for historical run ${target.run_id}: ${artifacts.length}`);
+                return;
+              }
+              for (const artifact of artifacts) {
+                await github.rest.actions.deleteArtifact({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  artifact_id: artifact.id,
+                });
+              }
+              const remaining = await github.paginate(
+                github.rest.actions.listWorkflowRunArtifacts,
+                { owner: context.repo.owner, repo: context.repo.repo, run_id: target.run_id, per_page: 100 }
+              );
+              if (remaining.length !== 0) {
+                core.setFailed(`Artifact verification failed for historical run ${target.run_id}`);
+                return;
+              }
+              await github.rest.actions.deleteWorkflowRunLogs({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: target.run_id,
+              });
+              core.info(`Historical run ${target.run_id}: ${artifacts.length} artifacts deleted; logs deletion requested.`);
+            }
+            core.info("Sensitive historical Actions artifact cleanup verified.");
