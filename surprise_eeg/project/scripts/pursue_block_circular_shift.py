@@ -231,15 +231,74 @@ def make_pursue_nuisance_sparse(
     )
 
 
+def build_global_nuisance_base(
+    data: pd.DataFrame, *, include_same_category: bool
+) -> tuple[sparse.csr_matrix, dict[str, list[str]], dict[str, dict[str, int]], np.ndarray, np.ndarray]:
+    """Build one cohort-level sparse base; fold-specific columns are selected lazily."""
+    categorical = ["target_status", "physical_category_index", "block"]
+    parts = [sparse.csr_matrix(np.ones((len(data), 1), dtype=np.float64))]
+    levels_by_name: dict[str, list[str]] = {}
+    column_maps: dict[str, dict[str, int]] = {}
+    next_col = 1
+    for name in categorical:
+        values = data[name].astype(str)
+        levels = sorted(values.unique().tolist())
+        codes = pd.Categorical(values, categories=levels).codes
+        if (codes < 0).any():
+            raise ValueError(f"Missing categorical nuisance level in {name}")
+        rows = np.arange(len(data), dtype=int)
+        part = sparse.csr_matrix(
+            (np.ones(len(data), dtype=np.float64), (rows, codes)),
+            shape=(len(data), len(levels)), dtype=np.float64,
+        )
+        parts.append(part)
+        levels_by_name[name] = levels
+        column_maps[name] = {level: next_col + i for i, level in enumerate(levels)}
+        next_col += len(levels)
+    base = sparse.hstack(parts, format="csr", dtype=np.float64)
+    rt_values = pd.to_numeric(data["rt_s"], errors="coerce").to_numpy(float)
+    if include_same_category:
+        same_values = pd.to_numeric(
+            data["same_category_as_previous"], errors="coerce"
+        ).fillna(0).to_numpy(float)
+    else:
+        same_values = np.empty(0, dtype=float)
+    return base, levels_by_name, column_maps, rt_values, same_values
+
+
+def materialize_fold_nuisance(context: dict, fold: dict) -> tuple[sparse.csr_matrix, sparse.csr_matrix]:
+    """Materialize only the active fold's exact train-coded nuisance matrices."""
+    train_idx, test_idx = fold["train_idx"], fold["test_idx"]
+    selected_cols = fold["selected_cols"]
+    base = context["base"]
+    Ntr_parts = [base[train_idx][:, selected_cols]]
+    Nte_parts = [base[test_idx][:, selected_cols]]
+    rt_median = fold["rt_median"]
+    rt = context["rt_values"]
+    Ntr_parts.append(sparse.csr_matrix(
+        np.where(np.isfinite(rt[train_idx]), rt[train_idx], rt_median).reshape(-1, 1)
+    ))
+    Nte_parts.append(sparse.csr_matrix(
+        np.where(np.isfinite(rt[test_idx]), rt[test_idx], rt_median).reshape(-1, 1)
+    ))
+    if context["include_same_category"]:
+        same = context["same_values"]
+        Ntr_parts.append(sparse.csr_matrix(same[train_idx].reshape(-1, 1)))
+        Nte_parts.append(sparse.csr_matrix(same[test_idx].reshape(-1, 1)))
+    return (
+        sparse.hstack(Ntr_parts, format="csr", dtype=np.float64),
+        sparse.hstack(Nte_parts, format="csr", dtype=np.float64),
+    )
+
+
 def build_family_context(
     data: pd.DataFrame, family: str, min_subjects: int
 ) -> dict:
-    """Cache exact, fold-specific frozen nuisance designs for LOSO.
+    """Cache fold metadata and sufficient statistics, not 270 repeated trial matrices.
 
-    The frozen nuisance builder uses training-fold categorical levels and
-    training-only RT imputation. Those designs can differ across held-out
-    participants, so each LOSO fold owns its own matrices and sufficient
-    statistics; no global dummy matrix is substituted.
+    The global sparse one-hot base is stored once. Each fold stores only its
+    train-coded column selection, Gram inverse, and outcome cross-product.
+    Train/test CSR matrices are materialized one fold at a time during evaluation.
     """
     spec = FAMILIES[family]
     models = spec["models"]
@@ -254,41 +313,59 @@ def build_family_context(
         raise ValueError(
             f"Only {len(subjects)} included subjects for {family}; minimum is {min_subjects}"
         )
+    include_same = spec["include_same_category_nuisance"]
+    base, levels_by_name, column_maps, rt_values, same_values = build_global_nuisance_base(
+        d, include_same_category=include_same
+    )
     folds = []
     for subject in subjects:
         test_mask = d["subject"].astype(str).eq(subject).to_numpy()
         train_mask = ~test_mask
-        train_d, test_d = d.loc[train_mask], d.loc[test_mask]
-        # Build categorical nuisance coding directly in CSR form. Calling
-        # the frozen dense helper and converting afterwards creates enormous
-        # transient arrays across 270 LOSO folds before memory can be reclaimed.
-        Ntr, Nte, rt_median, columns = make_pursue_nuisance_sparse(
-            train_d, test_d,
-            include_same_category=spec["include_same_category_nuisance"],
-        )
-        ytr = train_d["y"].to_numpy(float)
-        yte = test_d["y"].to_numpy(float)
-        target_tr = train_d["target"].to_numpy(bool)
-        target_te = test_d["target"].to_numpy(bool)
+        train_idx = np.flatnonzero(train_mask)
+        test_idx = np.flatnonzero(test_mask)
+        train_d = d.iloc[train_idx]
+        selected_cols = [0]
+        columns = ["intercept"]
+        for name in ["target_status", "physical_category_index", "block"]:
+            train_levels = sorted(train_d[name].astype(str).unique().tolist())
+            for level in train_levels[1:]:
+                selected_cols.append(column_maps[name][level])
+                columns.append(f"{name}_{level}")
+        # Preserve frozen column order: intercept, categorical dummies, RT, optional same-category.
+        columns.append("rt_s")
+        if include_same:
+            columns.append("same_category_as_previous")
+        rt_train = rt_values[train_idx]
+        rt_median = float(np.nanmedian(rt_train)) if np.isfinite(rt_train).any() else 0.0
+        # Only one active fold's sparse matrices exist at a time.
+        temporary_fold = {
+            "train_idx": train_idx, "test_idx": test_idx,
+            "selected_cols": np.asarray(selected_cols, dtype=int),
+            "rt_median": rt_median,
+        }
+        Ntr, _ = materialize_fold_nuisance({
+            "base": base, "rt_values": rt_values,
+            "same_values": same_values, "include_same_category": include_same,
+        }, temporary_fold)
+        ytr = d.iloc[train_idx]["y"].to_numpy(float)
+        yte = d.iloc[test_idx]["y"].to_numpy(float)
+        target_tr = d.iloc[train_idx]["target"].to_numpy(bool)
+        target_te = d.iloc[test_idx]["target"].to_numpy(bool)
         folds.append({
             "subject": subject,
-            "train_idx": np.flatnonzero(train_mask),
-            "test_idx": np.flatnonzero(test_mask),
-            "Ntr": Ntr,
-            "Nte": Nte,
+            "train_idx": train_idx,
+            "test_idx": test_idx,
+            "selected_cols": temporary_fold["selected_cols"],
             "ytr": ytr,
             "yte": yte,
             "target_tr": target_tr,
             "target_te": target_te,
-            # Retain only the small nuisance Gram inverse, not the much larger
-            # p-by-ntrain pseudoinverse for every held-out participant.
-            # This removes the dominant O(subjects * trials * nuisance_cols)
-            # retained allocation while preserving fold-specific coding.
             "gram_inv": np.linalg.pinv((Ntr.T @ Ntr).toarray()),
             "Nty": np.asarray(Ntr.T @ ytr).ravel(),
             "rt_median": rt_median,
             "columns": columns,
         })
+        del Ntr
     return {
         "family": family,
         "models": models,
@@ -296,6 +373,10 @@ def build_family_context(
         "row_indices": d["_raw_index"].to_numpy(int),
         "subjects": subjects,
         "folds": folds,
+        "base": base,
+        "rt_values": rt_values,
+        "same_values": same_values,
+        "include_same_category": include_same,
     }
 
 def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
@@ -310,7 +391,7 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
     per_subject = []
     baseline_idx = models.index(FAMILIES[context["family"]]["baseline"])
     for fold in context["folds"]:
-        Ntr, Nte = fold["Ntr"], fold["Nte"]
+        Ntr, Nte = materialize_fold_nuisance(context, fold)
         ytr, yte = fold["ytr"], fold["yte"]
         target_tr, target_te = fold["target_tr"], fold["target_te"]
         Xtr = X[fold["train_idx"]]
