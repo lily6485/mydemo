@@ -14,7 +14,7 @@ from scripts.pursue_block_circular_shift import (
     evaluate_family_fast,
     FAMILIES,
     METRICS,
-    make_purse_nuisance_sparse,
+    make_pursue_nuisance_sparse,
 )
 
 
@@ -120,7 +120,7 @@ def test_sparse_nuisance_builder_matches_frozen_dense_builder():
         dense_tr, dense_te, dense_median, dense_columns = make_purse_nuisance(
             train, test, include_same_category=include_same
         )
-        sparse_tr, sparse_te, sparse_median, sparse_columns = make_purse_nuisance_sparse(
+        sparse_tr, sparse_te, sparse_median, sparse_columns = make_pursue_nuisance_sparse(
             train, test, include_same_category=include_same
         )
         np.testing.assert_array_equal(sparse_tr.toarray(), dense_tr)
