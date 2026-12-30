@@ -16,6 +16,7 @@ from scripts.pursue_block_circular_shift import (
     METRICS,
     make_pursue_nuisance_sparse,
     materialize_fold_nuisance,
+    verify_checkpoint_compatibility,
 )
 
 
@@ -128,6 +129,88 @@ def test_sparse_nuisance_builder_matches_frozen_dense_builder():
         np.testing.assert_array_equal(sparse_te.toarray(), dense_te)
         assert sparse_median == dense_median
         assert sparse_columns == dense_columns
+
+
+def make_checkpoint_probe_fixture(raw, seed=20261229, reps=3):
+    included = raw[parse_bool_series(raw.included_primary)].copy()
+    included["physical_category_index"] = pd.to_numeric(
+        included.physical_category_index, errors="coerce"
+    )
+    included = included[included.physical_category_index.notna()].copy()
+    contexts = {
+        family: build_family_context(included, family, min_subjects=2)
+        for family in FAMILIES
+    }
+    plan = build_block_shift_plan(raw)
+    rng = np.random.default_rng(seed)
+    simulation_rows, offset_audit = [], []
+    for iteration in range(1, reps + 1):
+        shifted, offsets = shift_predictor_matrix(raw, rng, plan)
+        offset_audit.append({
+            "iteration": iteration,
+            "offsets_sha256": __import__("hashlib").sha256(
+                __import__("json").dumps(offsets, sort_keys=True).encode("utf-8")
+            ).hexdigest(),
+        })
+        for family, context in contexts.items():
+            positions = raw.index.get_indexer(context["row_indices"])
+            model_positions = [PREDICTORS.index(name) for name in context["models"]]
+            X = shifted[np.ix_(positions, model_positions)]
+            for row in evaluate_family_fast(context, X):
+                row["iteration"] = iteration
+                simulation_rows.append(row)
+    checkpoint = {
+        "seed": seed, "reps": reps, "raw_rows": len(raw),
+        "raw_subjects": int(raw.subject.nunique()),
+        "next_iteration": reps + 1,
+        "simulation_rows": simulation_rows,
+        "offset_audit": offset_audit,
+    }
+    return contexts, plan, checkpoint
+
+
+def test_checkpoint_compatibility_probe_accepts_row_reordering():
+    raw = make_raw(n_subjects=3)
+    contexts, _, checkpoint = make_checkpoint_probe_fixture(raw)
+    reordered = raw.sample(frac=1, random_state=123).reset_index(drop=True)
+    included = reordered[parse_bool_series(reordered.included_primary)].copy()
+    included["physical_category_index"] = pd.to_numeric(
+        included.physical_category_index, errors="coerce"
+    )
+    included = included[included.physical_category_index.notna()].copy()
+    contexts_reordered = {
+        family: build_family_context(included, family, min_subjects=2)
+        for family in FAMILIES
+    }
+    plan_reordered = build_block_shift_plan(reordered)
+    probes = verify_checkpoint_compatibility(
+        reordered, contexts_reordered, plan_reordered, checkpoint,
+        seed=20261229, through_iteration=3, n_probes=3,
+    )
+    assert probes == [1, 2, 3]
+
+
+def test_checkpoint_compatibility_probe_rejects_changed_outcome():
+    raw = make_raw(n_subjects=3)
+    _, _, checkpoint = make_checkpoint_probe_fixture(raw)
+    changed = raw.copy()
+    row = changed.index[changed.included_primary][0]
+    changed.loc[row, "CzPz_mean_300_600_uV"] += 0.25
+    included = changed[parse_bool_series(changed.included_primary)].copy()
+    included["physical_category_index"] = pd.to_numeric(
+        included.physical_category_index, errors="coerce"
+    )
+    included = included[included.physical_category_index.notna()].copy()
+    contexts_changed = {
+        family: build_family_context(included, family, min_subjects=2)
+        for family in FAMILIES
+    }
+    plan_changed = build_block_shift_plan(changed)
+    with pytest.raises(ValueError, match="numerical parity failed"):
+        verify_checkpoint_compatibility(
+            changed, contexts_changed, plan_changed, checkpoint,
+            seed=20261229, through_iteration=3, n_probes=3,
+        )
 
 
 def slow_reference(data, family):
