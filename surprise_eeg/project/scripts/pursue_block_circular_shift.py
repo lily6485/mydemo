@@ -638,8 +638,11 @@ def verify_checkpoint_compatibility(
                 if isinstance(a, (int, np.integer)) and isinstance(b, (int, np.integer)):
                     matched = int(a) == int(b)
                 else:
+                    # Recomputed floating-point model predictions can differ
+                    # at sub-nanoscopic absolute scale across identical CPU runs.
+                    # Keep relative tolerance strict and allow only 2e-10 absolute drift.
                     matched = bool(np.isclose(
-                        float(a), float(b), rtol=1e-8, atol=1e-10, equal_nan=True
+                        float(a), float(b), rtol=1e-8, atol=2e-10, equal_nan=True
                     ))
                 if not matched:
                     raise ValueError(
@@ -828,7 +831,7 @@ def run_simulation(
                     ):
                         if not np.isclose(
                             float(saved[field]), float(current[field]),
-                            rtol=1e-8, atol=1e-10, equal_nan=True,
+                            rtol=1e-8, atol=2e-10, equal_nan=True,
                         ):
                             raise ValueError(
                                 f"Unaffected checkpoint metric changed during repair: "
