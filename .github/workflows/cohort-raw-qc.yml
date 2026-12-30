@@ -86,7 +86,7 @@ jobs:
         with:
           repository: lily6485/CogSci-16
           ref: main
-          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          token: ${{ secrets.TOKEN }}
           path: cogsci16
 
       - name: Set up Python
@@ -187,11 +187,13 @@ jobs:
           path: cogsci16
 
       - name: Download raw QC reports
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           pattern: raw-qc-*
           path: collected/raw_qc
           merge-multiple: false
+          if-no-files-found: ignore
 
       - name: Copy reports and commit to private repository
         working-directory: cogsci16
