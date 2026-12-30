@@ -7,7 +7,7 @@
   "source_dataset_commit": "e23b1711983de2561c7dc40cc2736ed346a8d651",
   "compute_repository": "lily6485/mydemo",
   "compute_branch": "compute/surprise-eeg-pursue",
-  "implementation_commit": "7b2133b765c8f5c4b00040ac1c6bd27343982ef9",
+  "implementation_commit": "ba24aed2b1862c3bd0d98349e17e269ff29e9c7c",
   "workflow": ".github/workflows/pursue-circular-shift-full.yml",
   "protocol": "Rotate all 15 frozen candidate predictor columns jointly by independent uniform nonzero circular offsets 1..39 within each original participant x 40-trial block; rotate complete raw blocks before applying included_primary; keep outcomes, trial identities and nuisance variables fixed; evaluate frozen candidate families using LOSO.",
   "expected_complete_subjects": 270,
@@ -17,7 +17,7 @@
   "expected_replicate_block_offset_records": 2700000,
   "private_archive_repository": "lily6485/cogsci2027-surprise-20",
   "note": "Run only in public repository. Do not start compute workflows in the private repository.",
-  "smoke_validation_run": 52542568397,
+  "smoke_validation_run": 52642140594,
   "smoke_validation_status": "passed",
   "smoke_validation_details": {
     "subjects": 2,
@@ -25,15 +25,16 @@
     "original_40_trial_blocks": 10,
     "iteration_model_records": 15,
     "block_offset_records": 10,
-    "checks": "unit tests, complete-block shift ordering, fold-specific nuisance parity, cached positional shift parity"
+    "checks": "44 unit tests passed including fold-specific FWL parity against frozen fit_fold; two real participant preprocessing; one complete-block circular-shift replicate; report and streamed block-offset output validation"
   },
-  "formal_dispatch_note": "Formal 2000-replicate run authorized after successful smoke validation; execute only in public repository.",
+  "formal_dispatch_note": "Formal 2000-replicate run authorized only after successful optimized solver and checkpoint/streaming smoke validation; execute only in this public repository.",
   "optimization_branch": "compute/pursue-loso-checkpoint-opt",
-  "optimization_commit": "cf598bcde2429556ceddc8103df1849c73b80b6f",
+  "optimization_commit": "ba24aed2b1862c3bd0d98349e17e269ff29e9c7c",
   "optimization": {
-    "solver": "Frisch-Waugh-Lovell reduction to 2x2 residualized predictor systems",
+    "solver": "Frisch-Waugh-Lovell reduction to 2x2 residualized predictor systems; verified against frozen fit_fold at rtol=atol=1e-8",
     "checkpoint_interval_replicates": 25,
-    "checkpoint_state": "atomic pickle including RNG state, replicate/model rows, and full block offset audit; resume validates seed, reps, cohort rows and subjects",
-    "formal_run_started": false
+    "checkpoint_state": "atomic checkpoint includes RNG state, replicate/model records, per-replicate offset summary, and flushed block-offset TSV chunks; validates exact raw cohort fingerprint, seed, replicate count and dimensions",
+    "persistence": "GitHub Actions cache keyed by workflow run ID, restored on rerun and explicitly saved after compute even on failure",
+    "block_offset_streaming": "write every 25 replicates to compressed chunks to avoid holding 2.7M audit rows in memory; assemble final gzip TSV after all replicates"
   }
 }
