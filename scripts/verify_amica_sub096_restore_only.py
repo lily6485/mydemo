@@ -212,9 +212,10 @@ end if
     require(not re.search(r"^\s*iter\s+\d+\s+lrate\s*=", log_text, re.M),
             "An optimizer iteration record was emitted; refusing this run")
     for marker in ("reading A init", "reading c init", "reading gm init",
-                   "reading alpha init", "reading mu init", "reading beta init",
-                   "reading rho init", "reading mean init", "reading S init"):
-        require(marker.lower() in log_text.lower(), f"Checkpoint load marker missing: {marker}")
+                   "reading alpha init", "reading mu init", "reading sbeta init",
+                   "reading rho init", "reading mean from", "reading S from"):
+        require(marker.lower() in log_text.lower(),
+                f"Checkpoint load marker missing: {marker}; AMICA log tail:\\n{log_text[-6000:]}")
 
     for name in PROTECTED:
         src, dst = migrated / name, out / name
