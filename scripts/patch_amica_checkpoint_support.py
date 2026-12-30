@@ -276,9 +276,19 @@ allocate(xtmp(nx,maxval(blk_size))); xtmp = dble(0.0);
         "restore exact checkpoint sldet after data preprocessing"
     )
 
-    # Restore the saved Fortran RNG at the final pre-loop boundary, after
-    # every model/block initialization step. This guarantees the first
-    # optimizer update consumes exactly the checkpoint's next random value.
+    # Restore the saved Fortran RNG after the pinned program's dummy draw.
+    rng_anchor = """allocate(xtmp(100,100)); xtmp = dble(0.0)
+call random_number(xtmp)
+!call DRANDUNIFORM(100*100,dble(0.0),dble(1.0),state,xtmp,info)
+deallocate(xtmp)
+"""
+    rng_addition = rng_anchor + """
+if (resume_iter > 0 .and. myrank == 0) then
+   call restore_checkpoint_rng
+end if
+"""
+    text = replace_once(text, rng_anchor, rng_addition, "RNG restore insertion")
+
     # Keep one global iteration counter across fresh process invocations.
     anchor = """!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 iter = 1
@@ -296,6 +306,11 @@ if (resume_iter > 0 .and. myrank == 0) then
    call restore_checkpoint_rng
 end if
 call MPI_BARRIER(MPI_COMM_WORLD, ierr)
+
+if (restore_only == 1) then
+   if (resume_iter > 0 .and. myrank == 0) call restore_checkpoint_rng
+   call MPI_BARRIER(MPI_COMM_WORLD, ierr)
+end if
 
 !XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 if (segment_end_iter <= 0) segment_end_iter = max_iter
