@@ -1,0 +1,66 @@
+name: AMICA sub-096 migration-only verification
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/amica-sub096-migration-only.yml
+      - scripts/verify_amica_sub096_migration_only.py
+      - scripts/run_amica_optimizer_checkpoint_stage.py
+      - scripts/patch_amica_checkpoint_support.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  migration-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout verifier
+        uses: actions/checkout@v4
+        with:
+          ref: fix/amica-negative-ll-increment-counter
+      - name: Checkout original checkpoint branch (read only)
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: checkpoints/amica-sub-096
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private-checkpoint
+      - name: Checkout archived run log branch (read only)
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: results/amica-sub-096-run-52527447391
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private-run-archive
+      - name: Checkout pinned upstream AMICA source
+        uses: actions/checkout@v4
+        with:
+          repository: sccn/amica
+          ref: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+          path: upstream-amica
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+      - name: Install migration verifier dependency
+        run: |
+          python -m pip install --disable-pip-version-check numpy==2.4.6
+      - name: Run isolated migration-only verification
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          python scripts/verify_amica_sub096_migration_only.py \
+            --checkpoint-dir "$GITHUB_WORKSPACE/private-checkpoint/amica_checkpoint" \
+            --run-log "$GITHUB_WORKSPACE/private-run-archive/results/preprocessing/amica-full-recording/sub-096/run-52527447391/amica_run.log" \
+            --upstream-source-dir "$GITHUB_WORKSPACE/upstream-amica" \
+            --report "$RUNNER_TEMP/amica-sub096-migration-only-report.json"
+      - name: Archive migration-only verification report
+        uses: actions/upload-artifact@v4
+        with:
+          name: amica-sub096-migration-only-report
+          path: ${{ runner.temp }}/amica-sub096-migration-only-report.json
+          if-no-files-found: error
+          retention-days: 30
