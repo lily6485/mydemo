@@ -262,7 +262,7 @@ def build_family_context(
         # Build categorical nuisance coding directly in CSR form. Calling
         # the frozen dense helper and converting afterwards creates enormous
         # transient arrays across 270 LOSO folds before memory can be reclaimed.
-        Ntr, Nte, rt_median, columns = make_purse_nuisance_sparse(
+        Ntr, Nte, rt_median, columns = make_pursue_nuisance_sparse(
             train_d, test_d,
             include_same_category=spec["include_same_category_nuisance"],
         )
