@@ -1,1 +1,1 @@
-Trigger extraction after correcting Python TSV escape sequences.
+Trigger schema inspection for private interval extraction.
