@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import pickle
+import resource
 from pathlib import Path
 
 import numpy as np
@@ -233,20 +234,22 @@ def make_pursue_nuisance_sparse(
 
 def build_global_nuisance_base(
     data: pd.DataFrame, *, include_same_category: bool
-) -> tuple[sparse.csr_matrix, dict[str, list[str]], dict[str, dict[str, int]], np.ndarray, np.ndarray]:
-    """Build one cohort-level sparse base; fold-specific columns are selected lazily."""
+) -> tuple[sparse.csr_matrix, dict[str, list[str]], dict[str, dict[str, int]], dict[str, np.ndarray], np.ndarray, np.ndarray]:
+    """Build one cohort-level sparse base and cache integer category codes once."""
     categorical = ["target_status", "physical_category_index", "block"]
     parts = [sparse.csr_matrix(np.ones((len(data), 1), dtype=np.float64))]
     levels_by_name: dict[str, list[str]] = {}
     column_maps: dict[str, dict[str, int]] = {}
+    category_codes: dict[str, np.ndarray] = {}
     next_col = 1
+    rows = np.arange(len(data), dtype=int)
     for name in categorical:
+        # Convert to strings exactly once per family, never once per LOSO fold.
         values = data[name].astype(str)
         levels = sorted(values.unique().tolist())
-        codes = pd.Categorical(values, categories=levels).codes
+        codes = pd.Categorical(values, categories=levels).codes.astype(np.int16)
         if (codes < 0).any():
             raise ValueError(f"Missing categorical nuisance level in {name}")
-        rows = np.arange(len(data), dtype=int)
         part = sparse.csr_matrix(
             (np.ones(len(data), dtype=np.float64), (rows, codes)),
             shape=(len(data), len(levels)), dtype=np.float64,
@@ -254,6 +257,7 @@ def build_global_nuisance_base(
         parts.append(part)
         levels_by_name[name] = levels
         column_maps[name] = {level: next_col + i for i, level in enumerate(levels)}
+        category_codes[name] = codes
         next_col += len(levels)
     base = sparse.hstack(parts, format="csr", dtype=np.float64)
     rt_values = pd.to_numeric(data["rt_s"], errors="coerce").to_numpy(float)
@@ -263,7 +267,7 @@ def build_global_nuisance_base(
         ).fillna(0).to_numpy(float)
     else:
         same_values = np.empty(0, dtype=float)
-    return base, levels_by_name, column_maps, rt_values, same_values
+    return base, levels_by_name, column_maps, category_codes, rt_values, same_values
 
 
 def materialize_fold_nuisance(context: dict, fold: dict) -> tuple[sparse.csr_matrix, sparse.csr_matrix]:
@@ -294,12 +298,7 @@ def materialize_fold_nuisance(context: dict, fold: dict) -> tuple[sparse.csr_mat
 def build_family_context(
     data: pd.DataFrame, family: str, min_subjects: int
 ) -> dict:
-    """Cache fold metadata and sufficient statistics, not 270 repeated trial matrices.
-
-    The global sparse one-hot base is stored once. Each fold stores only its
-    train-coded column selection, Gram inverse, and outcome cross-product.
-    Train/test CSR matrices are materialized one fold at a time during evaluation.
-    """
+    """Cache one cohort sparse base and compact fold statistics without pandas fold copies."""
     spec = FAMILIES[family]
     models = spec["models"]
     d = data.copy()
@@ -308,27 +307,35 @@ def build_family_context(
     d["y"] = pd.to_numeric(d["CzPz_mean_300_600_uV"], errors="coerce")
     d = d.replace([np.inf, -np.inf], np.nan)
     d = d.dropna(subset=["y", "physical_category_index"] + models).reset_index(drop=True)
-    subjects = sorted(d["subject"].astype(str).unique())
+    subject_values = d["subject"].astype(str).to_numpy()
+    subjects = sorted(pd.unique(subject_values).tolist())
     if len(subjects) < min_subjects:
         raise ValueError(
             f"Only {len(subjects)} included subjects for {family}; minimum is {min_subjects}"
         )
+    subject_codes = pd.Categorical(subject_values, categories=subjects).codes
     include_same = spec["include_same_category_nuisance"]
-    base, levels_by_name, column_maps, rt_values, same_values = build_global_nuisance_base(
-        d, include_same_category=include_same
+    base, levels_by_name, column_maps, category_codes, rt_values, same_values = (
+        build_global_nuisance_base(d, include_same_category=include_same)
     )
+    y_all = d["y"].to_numpy(float)
+    target_all = d["target"].to_numpy(bool)
     folds = []
-    for subject in subjects:
-        test_mask = d["subject"].astype(str).eq(subject).to_numpy()
-        train_mask = ~test_mask
-        train_idx = np.flatnonzero(train_mask)
-        test_idx = np.flatnonzero(test_mask)
-        train_d = d.iloc[train_idx]
+    print(
+        f"NUISANCE_CONTEXT_START family={family} n={len(d)} base_shape={base.shape} "
+        f"base_nnz={base.nnz} levels="
+        f"{ {name: len(levels) for name, levels in levels_by_name.items()} }",
+        flush=True,
+    )
+    for fold_idx, subject in enumerate(subjects):
+        test_idx = np.flatnonzero(subject_codes == fold_idx)
+        train_idx = np.flatnonzero(subject_codes != fold_idx)
         selected_cols = [0]
         columns = ["intercept"]
         for name in ["target_status", "physical_category_index", "block"]:
-            train_levels = sorted(train_d[name].astype(str).unique().tolist())
-            for level in train_levels[1:]:
+            present_codes = np.unique(category_codes[name][train_idx])
+            for code in present_codes[1:]:
+                level = levels_by_name[name][int(code)]
                 selected_cols.append(column_maps[name][level])
                 columns.append(f"{name}_{level}")
         # Preserve frozen column order: intercept, categorical dummies, RT, optional same-category.
@@ -337,7 +344,6 @@ def build_family_context(
             columns.append("same_category_as_previous")
         rt_train = rt_values[train_idx]
         rt_median = float(np.nanmedian(rt_train)) if np.isfinite(rt_train).any() else 0.0
-        # Only one active fold's sparse matrices exist at a time.
         temporary_fold = {
             "train_idx": train_idx, "test_idx": test_idx,
             "selected_cols": np.asarray(selected_cols, dtype=int),
@@ -347,25 +353,29 @@ def build_family_context(
             "base": base, "rt_values": rt_values,
             "same_values": same_values, "include_same_category": include_same,
         }, temporary_fold)
-        ytr = d.iloc[train_idx]["y"].to_numpy(float)
-        yte = d.iloc[test_idx]["y"].to_numpy(float)
-        target_tr = d.iloc[train_idx]["target"].to_numpy(bool)
-        target_te = d.iloc[test_idx]["target"].to_numpy(bool)
         folds.append({
             "subject": subject,
             "train_idx": train_idx,
             "test_idx": test_idx,
             "selected_cols": temporary_fold["selected_cols"],
-            "ytr": ytr,
-            "yte": yte,
-            "target_tr": target_tr,
-            "target_te": target_te,
+            "ytr": y_all[train_idx],
+            "yte": y_all[test_idx],
+            "target_tr": target_all[train_idx],
+            "target_te": target_all[test_idx],
             "gram_inv": np.linalg.pinv((Ntr.T @ Ntr).toarray()),
-            "Nty": np.asarray(Ntr.T @ ytr).ravel(),
+            "Nty": np.asarray(Ntr.T @ y_all[train_idx]).ravel(),
             "rt_median": rt_median,
             "columns": columns,
         })
         del Ntr
+        if fold_idx == 0 or (fold_idx + 1) % 25 == 0 or fold_idx + 1 == len(subjects):
+            rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+            print(
+                f"NUISANCE_CONTEXT_PROGRESS family={family} fold={fold_idx+1}/{len(subjects)} "
+                f"nuisance_p={len(selected_cols)+1+int(include_same)} "
+                f"maxrss_mb={rss_mb:.1f}",
+                flush=True,
+            )
     return {
         "family": family,
         "models": models,
