@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from scripts.patch_amica_checkpoint_support import apply_patch
+from scripts.run_amica_binary_stage import parse_log
 from scripts.run_amica_optimizer_checkpoint_stage import (
     AMICA_COMMIT,
     DATASET_COMMIT,
@@ -211,11 +212,10 @@ end if
             "Fortran did not confirm the zero-iteration exit")
     require(not re.search(r"^\s*iter\s+\d+\s+lrate\s*=", log_text, re.M),
             "An optimizer iteration record was emitted; refusing this run")
-    for marker in ("reading A init", "reading c init", "reading gm init",
-                   "reading alpha init", "reading mu init", "reading sbeta init",
-                   "reading rho init", "reading mean from", "reading S from"):
-        require(marker.lower() in log_text.lower(),
-                f"Checkpoint load marker missing: {marker}; AMICA log tail:\\n{log_text[-6000:]}")
+    _, _, _, load_checks = parse_log(log_text)
+    expected_loads = ("A", "c", "gm", "alpha", "mu", "sbeta", "rho", "mean", "S_loaded")
+    missing_loads = [name for name in expected_loads if not load_checks.get(name)]
+    require(not missing_loads, f"Checkpoint load markers missing: {missing_loads}; AMICA log tail:\n{log_text[-6000:]})
 
     for name in PROTECTED:
         src, dst = migrated / name, out / name
