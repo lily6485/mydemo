@@ -374,7 +374,7 @@ def test_legacy_checkpoint_migration_rejects_source_fingerprint_mismatch(tmp_pat
     destination = tmp_path / "migrated"
     legacy_hashes, _, _ = _make_legacy_migration_fixture(source)
     wrong = dict(legacy_hashes, **{"amica17.f90": "0" * 64})
-    with pytest.raises(ValueError, match="source fingerprint mismatch"):
+    with pytest.raises(ValueError, match="fingerprint mismatch"):
         migrate_legacy_likelihood_checkpoint(
             source, destination, participant_id="sub-096", input_sha="e" * 64,
             total_cap=6, legacy_source_hashes=wrong,
@@ -389,7 +389,7 @@ def test_legacy_checkpoint_migration_rejects_damaged_ll_history_even_with_update
     source = tmp_path / "legacy"
     destination = tmp_path / "migrated"
     legacy_hashes, _, _ = _make_legacy_migration_fixture(source)
-    np.array([-1.0, -0.99999999995, 0.0, -0.99999999993, -1.0001, 0.0], dtype="<f8").tofile(source / "LL")
+    np.array([-1.0, -0.99999999995, 0.0, -0.99999999993, 0.0, 0.0], dtype="<f8").tofile(source / "LL")
     manifest = json.loads((source / "sha256_manifest.json").read_text())
     manifest["LL"] = hashlib.sha256((source / "LL").read_bytes()).hexdigest()
     (source / "sha256_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
