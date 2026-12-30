@@ -285,3 +285,5 @@ jobs:
           path: report/sub096-stage5/
           if-no-files-found: warn
           retention-days: 7
+
+# Stage-5 is deliberately a single bounded run; no automatic stage chaining.
