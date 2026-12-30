@@ -151,7 +151,14 @@ jobs:
           assert records.iteration.nunique() == 2000
           assert records.groupby(["model_family","model"]).size().eq(2000).all()
           assert records.groupby(["model_family","model"]).iteration.nunique().eq(2000).all()
+          metrics = [
+              "delta_vs_baseline_all", "delta_vs_baseline_target",
+              "delta_vs_baseline_nontarget", "improvement_vs_null_all",
+          ]
+          assert records[metrics].notna().all().all(), "Non-finite replicate metric"
+          assert records["n_subjects_delta_vs_baseline_nontarget"].gt(0).all()
           assert len(summary) == 60 and summary.valid_null_replicates.eq(2000).all()
+          assert summary.observed.notna().all(), "Observed metric contains NaN"
           assert len(offsets) == 2000 and offsets.iteration.nunique() == 2000
           assert offsets.n_subject_blocks.eq(1350).all()
           assert offsets.offset_min.ge(1).all() and offsets.offset_max.le(39).all()
