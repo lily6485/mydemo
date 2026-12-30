@@ -7,7 +7,7 @@
   "source_dataset_commit": "e23b1711983de2561c7dc40cc2736ed346a8d651",
   "compute_repository": "lily6485/mydemo",
   "compute_branch": "compute/pursue-loso-checkpoint-opt",
-  "implementation_commit": "02b930f143467e243d66f338a44ba9f681b72ed6",
+  "implementation_commit": "7d1c455c3eff148d0cfa2e7026b12b6cb2c4b736",
   "workflow": ".github/workflows/pursue-circular-shift-optimized.yml",
   "protocol": "Rotate all 15 frozen candidate predictor columns jointly by independent uniform nonzero circular offsets 1..39 within each original participant x 40-trial block; rotate complete raw blocks before applying included_primary; keep outcomes, trial identities and nuisance variables fixed; evaluate frozen candidate families using LOSO.",
   "expected_complete_subjects": 270,
@@ -17,8 +17,8 @@
   "expected_replicate_block_offset_records": 2700000,
   "private_archive_repository": "lily6485/cogsci2027-surprise-20",
   "note": "Run only in public repository. Do not start compute workflows in the private repository.",
-  "smoke_validation_run": 52645347270,
-  "smoke_validation_status": "passed",
+  "smoke_validation_run": 52650206886,
+  "smoke_validation_status": "PASS",
   "smoke_validation_details": {
     "subjects": 2,
     "raw_trials": 400,
@@ -27,9 +27,9 @@
     "block_offset_records": 10,
     "checks": "44 unit tests passed including fold-specific FWL/Gram-inverse parity against frozen fit_fold; two real participant preprocessing; one complete-block circular-shift replicate; report and streamed block-offset output validation"
   },
-  "formal_dispatch_note": "Dispatch the unchanged formal 2,000-replicate run after memory optimization commit 02b930f143467e243d66f338a44ba9f681b72ed6 passed 44 unit tests, fold-level numerical parity checks, and two-real-subject smoke validation run 52645347270. Preserve seed 20261229 and all frozen protocol rules.",
+  "formal_dispatch_note": "Dispatch unchanged formal 2,000-replicate run after direct sparse nuisance construction, frozen dense-vs-sparse design parity tests, 44+ unit tests and real two-subject smoke run 52650206886. Preserve seed 20261229 and all frozen protocol rules.",
   "optimization_branch": "compute/pursue-loso-checkpoint-opt",
-  "optimization_commit": "02b930f143467e243d66f338a44ba9f681b72ed6",
+  "optimization_commit": "294c5f987dcfa1a29d714e8050208c983cbdbf57",
   "optimization": {
     "solver": "Frisch-Waugh-Lovell reduction to 2x2 residualized predictor systems; fold-specific nuisance Gram inverse replaces retained nuisance pseudoinverse; parity against frozen fit_fold at rtol=atol=1e-8",
     "memory": "Avoid retaining a nuisance_columns x training_trials pseudoinverse for each held-out participant fold in both model families",
@@ -37,5 +37,6 @@
     "checkpoint_state": "atomic checkpoint includes RNG state, replicate/model records, per-replicate offset summary, and flushed block-offset TSV chunks; validates exact raw cohort fingerprint, seed, replicate count and dimensions",
     "persistence": "GitHub Actions cache unique per run, with prefix restore across later workflow runs; explicit save step after compute even on failure when runner remains available",
     "block_offset_streaming": "write every 25 replicates to compressed chunks to avoid holding 2.7M audit rows in memory; assemble final gzip TSV after all replicates"
-  }
+  },
+  "memory_optimization_note": "Construct LOSO nuisance dummy matrices directly as batched CSR sparse matrices; no dense per-fold dummy design is materialized. Sparse builder parity-tested against frozen make_pursue_nuisance; unit and real two-subject smoke validation passed."
 }
