@@ -33,6 +33,7 @@ jobs:
               { run_id: 52675111309, expected: 5 },
               { run_id: 52674786179, expected: 5 },
               { run_id: 52674426403, expected: 5 },
+              { run_id: 51607113052, expected: 1 },
             ];
 
             for (const target of targets) {
