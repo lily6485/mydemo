@@ -85,7 +85,7 @@ jobs:
           path: ${{ runner.temp }}/pursue_circular_shift/
           key: pursue-circular-shift-${{ github.run_id }}
           restore-keys: |
-            pursue-circular-shift-${{ github.run_id }}
+            pursue-circular-shift-
       - name: Run exactly 2000 complete-cohort circular-shift LOSO replicates
         shell: bash
         run: |
