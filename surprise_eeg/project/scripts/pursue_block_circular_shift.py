@@ -649,6 +649,7 @@ def run_simulation(
         pd.util.hash_pandas_object(raw[checkpoint_columns], index=True).values.tobytes()
     ).hexdigest()
     start_iteration = 1
+    fingerprint_verified = False
     if checkpoint_path.exists():
         with checkpoint_path.open("rb") as handle:
             checkpoint = pickle.load(handle)
