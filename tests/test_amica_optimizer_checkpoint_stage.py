@@ -289,9 +289,9 @@ def _make_legacy_migration_fixture(root: Path):
         "rholrate": "0.0001", "rholrate0": "0.0007", "newtrate": "0.015625",
     }
     (root / "checkpoint_state.txt").write_text(
-        "".join(f"{key} {value}\\n" for key, value in state.items()), encoding="ascii"
+        "".join(f"{key} {value}\n" for key, value in state.items()), encoding="ascii"
     )
-    (root / "checkpoint_rng_state.txt").write_text("2\\n123\\n-456\\n", encoding="ascii")
+    (root / "checkpoint_rng_state.txt").write_text("2\n123\n-456\n", encoding="ascii")
     ll = np.array([-1.0, -0.99999999995, -0.99999999994, -1.0001,
                    0.0, 0.0], dtype="<f8")
     ll.tofile(root / "LL")
