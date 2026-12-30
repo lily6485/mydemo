@@ -65,6 +65,10 @@ jobs:
           ref: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
           path: upstream-amica
           persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
       - name: Install pinned Python and Fortran/MPI dependencies
         shell: bash
         run: |
@@ -104,6 +108,8 @@ jobs:
           manifest = json.loads((root / "sha256_manifest.json").read_text())
           for name, digest in manifest.items():
               p = root / name
+              if not p.is_file() and name == "amica_run.log":
+                  p = Path("archive/results/preprocessing/amica-full-recording/sub-096/run-52527447391/amica_run.log")
               if not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest() != digest:
                   raise SystemExit(f"Original checkpoint manifest mismatch: {name}")
           summary = json.loads((root / "amica_stage_summary.json").read_text())
