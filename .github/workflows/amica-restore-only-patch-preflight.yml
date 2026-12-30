@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lily6485/mydemo
-          ref: cf0d5b6151daa6c558566e7b5fab085b319cb31f
+          ref: 362b86232e90f761083940a885db8fd34cb75bf4
           path: checkpoint-tooling
       - name: Check out pinned upstream AMICA
         uses: actions/checkout@v4
