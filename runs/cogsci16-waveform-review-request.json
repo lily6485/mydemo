@@ -23,6 +23,6 @@
   },
   "automatic_exclusion": false,
   "run_amica": false,
-  "request_revision": 4,
-  "note": "Dedicated CogSci-16 workflow job; raw waveform review only."
+  "request_revision": 5,
+  "note": "Retry after enabling MNE HDF5/Pymatreader support for MATLAB v7.3 .set files."
 }
