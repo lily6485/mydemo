@@ -142,3 +142,5 @@ jobs:
           rm -rf frozen_source cogsci16/.pytest_cache cogsci16/src/cogsci16.egg-info
           rm -f /tmp/apt16.log /tmp/clone16.log /tmp/checkout16.log /tmp/datalad-get16.log /tmp/render-waveform-review16.log /tmp/commit16.log /tmp/fetch16.log /tmp/rebase16.log /tmp/push16.log /tmp/drop16.log
           echo "Temporary source data cleanup attempted."
+
+# Re-render the private packet after adding per-channel normalized shape views 16.
