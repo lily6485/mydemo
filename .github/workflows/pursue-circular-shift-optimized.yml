@@ -124,6 +124,12 @@ jobs:
             tail -n 160 "$log"
             exit "$status"
           fi
+      - name: Persist resumable checkpoint even if compute step fails
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/pursue_circular_shift/
+          key: pursue-circular-shift-${{ github.run_id }}
       - name: Validate every replicate, model and output file
         shell: bash
         run: |
