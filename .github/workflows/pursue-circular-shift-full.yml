@@ -78,6 +78,14 @@ jobs:
               "primary_roi":"Cz/Pz 300-600 ms"
           },indent=2))
           PY
+      - name: Restore/save resumable circular-shift checkpoint
+        id: restore-circular-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pursue_circular_shift/
+          key: pursue-circular-shift-${{ github.run_id }}
+          restore-keys: |
+            pursue-circular-shift-
       - name: Run exactly 2000 complete-cohort circular-shift LOSO replicates
         shell: bash
         run: |
@@ -117,6 +125,12 @@ jobs:
             tail -n 160 "$log"
             exit "$status"
           fi
+      - name: Persist resumable checkpoint even if compute step fails
+        if: always() && steps.restore-circular-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/pursue_circular_shift/
+          key: pursue-circular-shift-${{ github.run_id }}
       - name: Validate every replicate, model and output file
         shell: bash
         run: |
