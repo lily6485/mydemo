@@ -56,3 +56,5 @@ jobs:
               core.info(`Historical run ${target.run_id}: ${artifacts.length} artifacts deleted; logs deletion requested.`);
             }
             core.info("Sensitive historical Actions artifact cleanup verified.");
+
+# Trigger cleanup workflow on the next main-branch push.
