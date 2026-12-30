@@ -24,6 +24,12 @@ jobs:
           path: private-source
           persist-credentials: false
 
+      - name: Record exact private source revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "PRIVATE_SOURCE_SHA=$(git -C private-source rev-parse HEAD)" >> "$GITHUB_ENV"
+
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
@@ -44,8 +50,8 @@ jobs:
           code=$?
           set -e
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          summary="$(grep -E '([0-9]+ passed|[0-9]+ failed|[0-9]+ error|no tests ran)' /tmp/pytest16.log | tail -n 1 || true)"
-          if [[ -z "$summary" ]]; then summary="No pytest summary line was produced."; fi
+          summary="$(awk 'NF { line=$0 } END { print line }' /tmp/pytest16.log)"
+          if [[ -z "$summary" ]]; then summary="Pytest produced no textual output."; fi
           printf '%s\n' "$summary" > /tmp/pytest_summary16.txt
           echo "Private pytest execution finished; detailed output is stored only in the private repository."
           echo "PYTEST_EXIT_CODE=$code"
@@ -58,7 +64,7 @@ jobs:
         env:
           PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
           TEST_EXIT_CODE: ${{ steps.test16.outputs.exit_code }}
-          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_SHA: ${{ env.PRIVATE_SOURCE_SHA }}
           PUBLIC_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
