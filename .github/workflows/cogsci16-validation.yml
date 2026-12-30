@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lily6485/CogSci-16
-          ref: analysis/raw-waveform-review
+          ref: main
           token: ${{ secrets.TOKEN }}
           path: cogsci16
       - name: Set up Python
@@ -38,7 +38,7 @@ jobs:
         working-directory: cogsci16
         run: |
           set -o pipefail
-          pytest -vv 2>&1 | tee "$RUNNER_TEMP/pytest.log"
+          python -m pytest -vv 2>&1 | tee "$RUNNER_TEMP/pytest.log"
       - name: Upload pytest log
         if: always()
         uses: actions/upload-artifact@v4
