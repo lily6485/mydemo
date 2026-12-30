@@ -101,7 +101,8 @@ jobs:
             echo "Private waveform packet rendering failed."
             exit 5
           fi
-          test "$(find reports/raw_waveform_review/priority_packet16 -maxdepth 1 -name 'priority-*.png' | wc -l)" -eq 19
+          test "$(find reports/raw_waveform_review/priority_packet16 -maxdepth 1 -name 'priority-[0-9][0-9].png' | wc -l)" -eq 19
+          test "$(find reports/raw_waveform_review/priority_packet16 -maxdepth 1 -name 'priority-[0-9][0-9]-normalized.png' | wc -l)" -eq 19
           test -f reports/raw_waveform_review/priority_packet16/review_index.tsv
           echo "Private waveform review packet generated."
 
