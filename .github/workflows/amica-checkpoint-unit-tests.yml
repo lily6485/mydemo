@@ -44,6 +44,17 @@ jobs:
           python-version: "3.11"
       - name: Install Python build dependency
         run: python -m pip install --upgrade pip numpy
+      - name: Install pinned Fortran and MPI toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \\
+            gfortran=4:15.2.0-5ubuntu1 \\
+            libopenblas0-pthread=0.3.32+ds-5 \\
+            libopenmpi40=5.0.10-1 \\
+            binutils=2.46-3ubuntu2.1 \\
+            libopenmpi-dev openmpi-bin
       - name: Verify pinned runner and compiler tools
         shell: bash
         run: |
