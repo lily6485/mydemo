@@ -36,10 +36,19 @@ jobs:
             ];
 
             for (const target of targets) {
-              const artifacts = await github.paginate(
-                github.rest.actions.listWorkflowRunArtifacts,
-                { owner: context.repo.owner, repo: context.repo.repo, run_id: target.run_id, per_page: 100 }
-              );
+              let artifacts;
+              try {
+                artifacts = await github.paginate(
+                  github.rest.actions.listWorkflowRunArtifacts,
+                  { owner: context.repo.owner, repo: context.repo.repo, run_id: target.run_id, per_page: 100 }
+                );
+              } catch (error) {
+                if (error.status === 404) {
+                  core.info(`Historical run ${target.run_id} is already deleted; skipping.`);
+                  continue;
+                }
+                throw error;
+              }
               if (artifacts.length > target.expected) {
                 core.setFailed(`Unexpectedly high artifact count for historical run ${target.run_id}: ${artifacts.length}`);
                 return;
