@@ -134,6 +134,9 @@ jobs:
               { run_id: 51547566834, expected: 100 },
               { run_id: 51547296224, expected: 100 },
               { run_id: 51556977209, expected: 100 },
+              { run_id: 51607850052, expected: 100 },
+              { run_id: 51966767441, expected: 100 },
+              { run_id: 51783745778, expected: 100 },
             ];
 
             for (const target of targets) {
