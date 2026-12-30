@@ -82,9 +82,10 @@ jobs:
               keys = {norm(x): x for x in original_fields}
               channel_key = next((keys[k] for k in ("channel", "chan", "channelname", "label") if k in keys), None)
               start_key = next((keys[k] for k in ("startsample", "firstsample", "samplestart", "start") if k in keys), None)
+              end_exclusive_key = keys.get("endsampleexclusive")
               end_key = next((keys[k] for k in ("endsample", "lastsample", "sampleend", "stopsample", "stop") if k in keys), None)
-              length_key = next((keys[k] for k in ("nsamples", "lengthsamples", "samples", "runlength", "duration samples") if k in keys), None)
-              if not channel_key or not start_key or (not end_key and not length_key):
+              length_key = next((keys[k] for k in ("nsamples", "samplecount", "lengthsamples", "samples", "runlength", "durationsamples") if k in keys), None)
+              if not channel_key or not start_key or (not end_exclusive_key and not end_key and not length_key):
                   print("STOP: unrecognized constant-run table schema; no rows exported.")
                   print("NON-SENSITIVE_SCHEMA_FIELDS:", repr(original_fields))
                   sys.exit(5)
@@ -101,7 +102,12 @@ jobs:
               for row in reader:
                   try:
                       start = int(float(row[start_key]))
-                      end = int(float(row[end_key])) if end_key and row.get(end_key) else start + int(float(row[length_key])) - 1
+                      if end_exclusive_key and row.get(end_exclusive_key):
+                          end = int(float(row[end_exclusive_key])) - 1
+                      elif end_key and row.get(end_key):
+                          end = int(float(row[end_key]))
+                      else:
+                          end = start + int(float(row[length_key])) - 1
                   except (ValueError, TypeError):
                       continue
                   channel = (row.get(channel_key) or "").strip()
