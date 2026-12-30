@@ -1,1 +1,1 @@
-Trigger private extraction workflow after its registration on the default branch.
+Trigger private extraction after TSV delimiter correction.
