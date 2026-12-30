@@ -14,6 +14,7 @@ from scripts.pursue_block_circular_shift import (
     evaluate_family_fast,
     FAMILIES,
     METRICS,
+    make_purse_nuisance_sparse,
 )
 
 
@@ -109,6 +110,23 @@ def test_shift_is_reproducible_from_fixed_seed():
     b, offsets_b = circular_shift_predictors(raw, np.random.default_rng(20261229))
     pd.testing.assert_frame_equal(a, b)
     assert offsets_a == offsets_b
+
+
+def test_sparse_nuisance_builder_matches_frozen_dense_builder():
+    raw = make_raw(n_subjects=3)
+    train = raw[raw.subject.ne("sub-0003")].copy()
+    test = raw[raw.subject.eq("sub-0003")].copy()
+    for include_same in (False, True):
+        dense_tr, dense_te, dense_median, dense_columns = make_purse_nuisance(
+            train, test, include_same_category=include_same
+        )
+        sparse_tr, sparse_te, sparse_median, sparse_columns = make_purse_nuisance_sparse(
+            train, test, include_same_category=include_same
+        )
+        np.testing.assert_array_equal(sparse_tr.toarray(), dense_tr)
+        np.testing.assert_array_equal(sparse_te.toarray(), dense_te)
+        assert sparse_median == dense_median
+        assert sparse_columns == dense_columns
 
 
 def slow_reference(data, family):
