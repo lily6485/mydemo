@@ -1,6 +1,10 @@
 name: Cleanup sensitive historical Actions data
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/cleanup-sensitive-actions-artifacts.yml"
   workflow_dispatch:
 
 permissions:
@@ -16,8 +20,19 @@ jobs:
         with:
           script: |
             const targets = [
-              { run_id: 52706772788, expected: 61 },
-              { run_id: 52747050302, expected: 1 },
+              { run_id: 52756237124, expected: 1 },
+              { run_id: 52741061423, expected: 1 },
+              { run_id: 52740108369, expected: 1 },
+              { run_id: 52736239889, expected: 1 },
+              { run_id: 52722918739, expected: 1 },
+              { run_id: 52706555399, expected: 61 },
+              { run_id: 52706631522, expected: 61 },
+              { run_id: 52706658502, expected: 61 },
+              { run_id: 52703699519, expected: 5 },
+              { run_id: 52675563372, expected: 5 },
+              { run_id: 52675111309, expected: 5 },
+              { run_id: 52674786179, expected: 5 },
+              { run_id: 52674426403, expected: 5 },
             ];
 
             for (const target of targets) {
