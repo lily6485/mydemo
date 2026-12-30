@@ -856,7 +856,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             previous_summary["optimizer_binary_sha256"] = build_info["binary_sha256"]
             previous_summary["checkpoint_migration"]["new_binary_sha256"] = build_info["binary_sha256"]
             (previous / "amica_stage_summary.json").write_text(
-                json.dumps(previous_summary, indent=2) + "\\n", encoding="utf-8"
+                json.dumps(previous_summary, indent=2) + "\n", encoding="utf-8"
             )
             runtime_path = previous / "runtime_manifest.json"
             if runtime_path.is_file():
@@ -864,7 +864,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 runtime_manifest["binary_sha256"] = build_info["binary_sha256"]
                 runtime_manifest["checkpoint_migration"] = previous_summary["checkpoint_migration"]
                 runtime_path.write_text(
-                    json.dumps(runtime_manifest, indent=2) + "\\n", encoding="utf-8"
+                    json.dumps(runtime_manifest, indent=2) + "\n", encoding="utf-8"
                 )
             migration_audit = previous_summary["checkpoint_migration"]
         elif previous_summary.get("optimizer_binary_sha256") != build_info["binary_sha256"]:
