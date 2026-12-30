@@ -486,6 +486,7 @@ def apply_patch(
         source_path.read_text(encoding="utf-8"),
         terminal_iteration_checkpoint_fix=terminal_iteration_checkpoint_fix,
         likelihood_counter_fix=likelihood_counter_fix,
+        restore_only=restore_only,
     )
     header = patch_header(header_path.read_text(encoding="utf-8"))
     (output_dir / "amica17.f90").write_text(source, encoding="utf-8")
