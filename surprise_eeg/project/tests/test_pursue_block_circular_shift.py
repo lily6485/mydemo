@@ -14,6 +14,8 @@ from scripts.pursue_block_circular_shift import (
     evaluate_family_fast,
     FAMILIES,
     METRICS,
+    make_pursue_nuisance_sparse,
+    materialize_fold_nuisance,
 )
 
 
@@ -111,6 +113,23 @@ def test_shift_is_reproducible_from_fixed_seed():
     assert offsets_a == offsets_b
 
 
+def test_sparse_nuisance_builder_matches_frozen_dense_builder():
+    raw = make_raw(n_subjects=3)
+    train = raw[raw.subject.ne("sub-0003")].copy()
+    test = raw[raw.subject.eq("sub-0003")].copy()
+    for include_same in (False, True):
+        dense_tr, dense_te, dense_median, dense_columns = make_pursue_nuisance(
+            train, test, include_same_category=include_same
+        )
+        sparse_tr, sparse_te, sparse_median, sparse_columns = make_pursue_nuisance_sparse(
+            train, test, include_same_category=include_same
+        )
+        np.testing.assert_array_equal(sparse_tr.toarray(), dense_tr)
+        np.testing.assert_array_equal(sparse_te.toarray(), dense_te)
+        assert sparse_median == dense_median
+        assert sparse_columns == dense_columns
+
+
 def slow_reference(data, family):
     spec = FAMILIES[family]
     models = spec["models"]
@@ -159,6 +178,31 @@ def slow_reference(data, family):
         g = frame[frame.model.eq(model)]
         out[model] = {name: float(g[name].mean()) for name in METRICS}
     return out
+
+
+@pytest.mark.parametrize("family", ["target_status", "physical_category"])
+def test_compact_fold_nuisance_matches_frozen_dense_builder(family):
+    raw = make_raw(n_subjects=3)
+    included = raw[parse_bool_series(raw.included_primary)].copy()
+    included["physical_category_index"] = pd.to_numeric(
+        included.physical_category_index, errors="coerce"
+    )
+    included = included[included.physical_category_index.notna()].copy()
+    context = build_family_context(included, family, min_subjects=2)
+    spec = FAMILIES[family]
+    for fold in context["folds"]:
+        train = context["data"].iloc[fold["train_idx"]]
+        test = context["data"].iloc[fold["test_idx"]]
+        expected_tr, expected_te, expected_median, expected_columns = make_pursue_nuisance(
+            train, test,
+            include_same_category=spec["include_same_category_nuisance"],
+        )
+        actual_tr, actual_te = materialize_fold_nuisance(context, fold)
+        np.testing.assert_array_equal(actual_tr.toarray(), expected_tr)
+        np.testing.assert_array_equal(actual_te.toarray(), expected_te)
+        assert fold["rt_median"] == expected_median
+        assert fold["columns"] == expected_columns
+        assert "Ntr" not in fold and "Nte" not in fold
 
 
 @pytest.mark.parametrize("family", ["target_status", "physical_category"])
