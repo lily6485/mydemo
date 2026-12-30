@@ -63,7 +63,7 @@ jobs:
           echo "ImageVersion=${ImageVersion:-unset}"
           mpifort --version | head -n 1
           for package in gfortran libopenblas0-pthread libopenmpi40 binutils; do
-            dpkg-query -W -f="${Package}=${Version}\n" "$package"
+            dpkg-query -W -f='${Package}=${Version}\\n' "$package"
           done
       - name: Fetch pinned upstream AMICA source
         run: |
