@@ -35,6 +35,18 @@ jobs:
           }
 
           focus = {
+              "sub-067": {
+                  "channels": set(),
+                  "windows": [
+                      ("all_channel_step_context", 10496952, 10500952),
+                  ],
+              },
+              "sub-091": {
+                  "channels": {"TP9", "CP1", "P3", "O1", "Oz", "P4", "CP2", "T8", "FC6", "F4", "Fp2", "PO4"},
+                  "windows": [
+                      ("all_channel_step_context", 7531948, 7535948),
+                  ],
+              },
               "sub-079": {
                   "channels": {"Pz", "FC1"},
                   "windows": [
