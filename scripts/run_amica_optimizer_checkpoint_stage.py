@@ -437,6 +437,7 @@ def migrate_legacy_likelihood_checkpoint(
         "source_state_sha256": sha256(state_path),
         "source_rng_sha256": sha256(rng_path),
         "legacy_source_fingerprint_verified": True,
+        "old_binary_sha256": original_summary.get("optimizer_binary_sha256"),
         "source_patch_profile": "legacy",
         "migrated_patch_profile": "legacy_counter_migrated",
         "legacy_source_sha256": legacy_source_hashes,
@@ -987,6 +988,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         hashes[name] = sha256(p)
     if not (outdir / "comp_list").is_file() or (outdir / "comp_list").stat().st_size == 0:
         raise ValueError("AMICA output comp_list is missing")
+
+    if migration_audit is not None and previous == outdir / "_migrated_previous_checkpoint":
+        # The migration copy was used as the exact resume input; retain its
+        # provenance in the new summary but avoid duplicating large model files.
+        shutil.rmtree(previous)
 
     total_completed = previous_total + (completed - start_iter)
     summary = {
