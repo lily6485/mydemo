@@ -862,6 +862,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             # binary is therefore expected to differ; record its exact identity
             # in the copied checkpoint before enforcing all other build checks.
             previous_summary["optimizer_binary_sha256"] = build_info["binary_sha256"]
+            previous_summary["runtime_source_sha256"] = runtime_source_hashes
             previous_summary["checkpoint_migration"]["new_binary_sha256"] = build_info["binary_sha256"]
             (previous / "amica_stage_summary.json").write_text(
                 json.dumps(previous_summary, indent=2) + "\n", encoding="utf-8"
@@ -870,6 +871,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             if runtime_path.is_file():
                 runtime_manifest = json.loads(runtime_path.read_text(encoding="utf-8"))
                 runtime_manifest["binary_sha256"] = build_info["binary_sha256"]
+                runtime_manifest["runtime_source_sha256"] = runtime_source_hashes
                 runtime_manifest["checkpoint_migration"] = previous_summary["checkpoint_migration"]
                 runtime_path.write_text(
                     json.dumps(runtime_manifest, indent=2) + "\n", encoding="utf-8"
