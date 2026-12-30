@@ -67,22 +67,19 @@ jobs:
           summary="Test step did not produce an exit code."
           if [[ -f /tmp/pytest_summary16.txt ]]; then summary="$(cat /tmp/pytest_summary16.txt)"; fi
           {
-            echo "# Code validation 16"
-            echo
-            echo "- Runner repository: lily6485/mydemo"
-            echo "- Private source repository: lily6485/CogSci-16"
-            echo "- Source commit: `$SOURCE_SHA`"
-            echo "- Public runner run ID: `$PUBLIC_RUN_ID`"
-            echo "- Pytest exit code: ${TEST_EXIT_CODE:-not available}"
-            echo "- Summary: $summary"
-            echo
-            echo "Full pytest output is in [pytest.log](pytest.log)."
-            echo
-            echo "This is code-test output only; no EEG processing or AMICA experiment was run."
+            printf '%s\n' '# Code validation 16' ''
+            printf '%s\n' '- Runner repository: lily6485/mydemo'
+            printf '%s\n' '- Private source repository: lily6485/CogSci-16'
+            printf '%s\n' "- Source commit: $SOURCE_SHA"
+            printf '%s\n' "- Public runner run ID: $PUBLIC_RUN_ID"
+            printf '%s\n' "- Pytest exit code: ${TEST_EXIT_CODE:-not available}"
+            printf '%s\n' "- Summary: $summary" ''
+            printf '%s\n' 'Full pytest output is in pytest.log.' ''
+            printf '%s\n' 'This is code-test output only; no EEG processing or AMICA experiment was run.'
           } > private-source/reports/code_validation16/README.md
           git -C private-source config user.name "github-actions[bot]"
           git -C private-source config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C private-source add reports/code_validation16/README.md reports/code_validation16/pytest.log
+          git -C private-source add -f reports/code_validation16/README.md reports/code_validation16/pytest.log
           if git -C private-source diff --cached --quiet; then
             echo "Private report unchanged; no commit needed."
           else
