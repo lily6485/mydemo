@@ -1,0 +1,132 @@
+name: Prepare private human waveform adjudication forms 16
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/prepare-human-adjudication16.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cogsci16-human-adjudication-form16
+  cancel-in-progress: false
+
+jobs:
+  prepare-private-form:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out private CogSci-16 source and priority queue
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/CogSci-16
+          ref: main
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Generate private adjudication form from the authoritative queue
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import csv
+          from pathlib import Path
+
+          queue = Path("private-source/reports/raw_waveform_review/PRIORITY_REVIEW_QUEUE.tsv")
+          out_dir = Path("private-source/reports/raw_waveform_review/priority_packet16")
+          out_dir.mkdir(parents=True, exist_ok=True)
+          form = out_dir / "HUMAN_ADJUDICATION_FORM16.tsv"
+          guide = out_dir / "HUMAN_ADJUDICATION_PROTOCOL16.md"
+
+          with queue.open("r", encoding="utf-8-sig", newline="") as f:
+              rows = list(csv.DictReader(f, delimiter="\\t"))
+              fields = list(rows[0].keys()) if rows else []
+
+          if not rows or not fields:
+              raise SystemExit("Priority queue is empty or has no TSV header.")
+
+          additions = [
+              "reviewer_decision",
+              "reviewer_id",
+              "reviewed_at_utc",
+              "raw_samples_checked",
+              "event_markers_checked",
+              "channel_metadata_checked",
+              "acquisition_notes_checked",
+              "beginning_middle_end_context_checked",
+              "boundary_start_s",
+              "boundary_end_s",
+              "evidence_file_or_record",
+              "rationale",
+              "second_reviewer_id",
+              "disagreement_resolution",
+          ]
+          for name in additions:
+              if name not in fields:
+                  fields.append(name)
+
+          with form.open("w", encoding="utf-8", newline="") as f:
+              writer = csv.DictWriter(f, fieldnames=fields, delimiter="\\t", lineterminator="\\n")
+              writer.writeheader()
+              for row in rows:
+                  for name in additions:
+                      row.setdefault(name, "")
+                  writer.writerow(row)
+
+          guide.write_text("""# Human waveform adjudication protocol 16
+
+This is a blank, private research-review record. It does not contain AI-generated decisions.
+
+## Decision vocabulary
+- `retain`: no exclusion or bad annotation is justified by the reviewed evidence.
+- `mark_bad_segment`: annotate a bounded interval as bad while retaining the channel otherwise.
+- `mark_bad_channel`: channel-level exclusion is justified by documented evidence across the relevant recording context.
+- `needs_escalation`: evidence is incomplete, conflicting, or requires a second reviewer.
+
+Do not infer a decision from a voltage threshold alone or from a normalized plot alone. Normalized plots support morphology inspection and cannot be used to compare absolute amplitudes across channels.
+
+## Required review
+For each queue row, inspect the raw samples and the corresponding event markers; check channel metadata and acquisition/device notes; inspect beginning, middle, and end context; record exact interval boundaries where applicable; cite the evidence file or acquisition record; and enter a concise rationale. Use UTC for the review timestamp. A channel exclusion or segment annotation must be supported by the recorded evidence and reviewer rationale.
+
+## Independence and audit trail
+The reviewer must enter their own decision. A second reviewer and disagreement-resolution record are required when the first reviewer selects `needs_escalation` or when reviewers disagree. Leave fields blank rather than guessing. Do not mark a row complete until all required evidence and rationale are recorded.
+
+This form is a workflow aid only. It does not adjudicate any participant, channel, or interval and does not authorize AMICA or confirmatory analysis.
+""", encoding="utf-8")
+
+          print(f"Private adjudication form prepared for {len(rows)} queue rows.")
+          print("No row-level identifiers or decisions are emitted to the public runner log.")
+          PY
+
+      - name: Persist form and protocol only to private CogSci-16
+        shell: bash
+        working-directory: private-source
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f reports/raw_waveform_review/priority_packet16/HUMAN_ADJUDICATION_FORM16.tsv reports/raw_waveform_review/priority_packet16/HUMAN_ADJUDICATION_PROTOCOL16.md
+          if git diff --cached --quiet; then
+            echo "Private adjudication form unchanged."
+          else
+            git commit -m "Prepare private human waveform adjudication form 16" >/tmp/adjudication-commit16.log 2>&1
+            git remote add persist "https://x-access-token:$PRIVATE_REPO_TOKEN@github.com/lily6485/CogSci-16.git"
+            git fetch persist main >/tmp/adjudication-fetch16.log 2>&1
+            git rebase persist/main >/tmp/adjudication-rebase16.log 2>&1
+            git push persist HEAD:main >/tmp/adjudication-push16.log 2>&1
+            echo "Private adjudication form and protocol persisted."
+          fi
+
+      - name: Remove private checkout and temporary logs
+        if: always()
+        run: |
+          set +e
+          rm -rf private-source
+          rm -f /tmp/adjudication-commit16.log /tmp/adjudication-fetch16.log /tmp/adjudication-rebase16.log /tmp/adjudication-push16.log
+          echo "Temporary checkout cleanup attempted."
