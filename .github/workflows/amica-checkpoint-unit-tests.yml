@@ -49,11 +49,11 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y \\
-            gfortran=4:15.2.0-5ubuntu1 \\
-            libopenblas0-pthread=0.3.32+ds-5 \\
-            libopenmpi40=5.0.10-1 \\
-            binutils=2.46-3ubuntu2.1 \\
+          sudo apt-get install -y \
+            gfortran=4:15.2.0-5ubuntu1 \
+            libopenblas0-pthread=0.3.32+ds-5 \
+            libopenmpi40=5.0.10-1 \
+            binutils=2.46-3ubuntu2.1 \
             libopenmpi-dev openmpi-bin
       - name: Verify pinned runner and compiler tools
         shell: bash
@@ -63,7 +63,7 @@ jobs:
           echo "ImageVersion=${ImageVersion:-unset}"
           mpifort --version | head -n 1
           for package in gfortran libopenblas0-pthread libopenmpi40 binutils; do
-            dpkg-query -W -f="${Package}=${Version}\\n" "$package"
+            dpkg-query -W -f="${Package}=${Version}\n" "$package"
           done
       - name: Fetch pinned upstream AMICA source
         run: |
