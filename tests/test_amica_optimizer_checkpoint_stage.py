@@ -40,7 +40,7 @@ if (segment_end_iter <= 0) segment_end_iter = max_iter
     assert "if (resume_iter > 0) then" in patched
     assert "call MPI_BARRIER(MPI_COMM_WORLD, ierr)" in patched
     assert patched.endswith(anchor)
-    with pytest.raises(ValueError, match="expected exactly one source anchor"):
+    with pytest.raises(ValueError, match="already runtime-patched"):
         patch_rng_restore_at_optimizer_boundary(tmp_path)
 
 
