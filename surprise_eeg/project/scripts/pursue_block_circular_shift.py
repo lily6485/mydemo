@@ -272,7 +272,7 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
         gram2 = np.einsum("mnk,mnl->mkl", C_res, C_res)
         rhs2 = np.einsum("mnk,n->mk", C_res, y_res)
         gamma = np.einsum("mkl,ml->mk", np.linalg.pinv(gram2), rhs2)
-        beta_nuisance = pinvN @ (ytr[:, None] - np.einsum("mnk,mk->mn", C, gamma))
+        beta_nuisance = np.einsum("pn,mn->mp", pinvN, ytr[None, :] - np.einsum("mnk,mk->mn", C, gamma))
         pred = np.einsum("np,mp->nm", Nte, beta_nuisance) + np.einsum("mnk,mk->mn", Cte, gamma)
         pred[:, ~valid] = np.nan
         if not valid[baseline_idx]:
