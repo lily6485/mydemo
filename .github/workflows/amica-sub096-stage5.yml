@@ -1,10 +1,6 @@
 name: AMICA sub-096 stage 5 exact-state continuation
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/amica-sub096-stage5.yml
   workflow_dispatch:
 
 permissions:
