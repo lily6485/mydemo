@@ -35,6 +35,10 @@ def test_checkpoint_patch_profile_requires_exact_source_fingerprint():
     assert choose_checkpoint_patch_profile(
         current, {"current": current, "legacy": legacy}
     ) == "current"
+    migrated = {"amica17.f90": "migrated-a", "amica17_header.f90": "header"}
+    assert choose_checkpoint_patch_profile(
+        migrated, {"current": current, "legacy": legacy, "legacy_counter_migrated": migrated}
+    ) == "legacy_counter_migrated"
     with pytest.raises(ValueError, match="No supported AMICA source-patch profile"):
         choose_checkpoint_patch_profile(
             {"amica17.f90": "unknown"},
