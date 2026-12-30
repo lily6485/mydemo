@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lily6485/mydemo
-          ref: 5a7bf62c56a0c1bf04b51ab53f986abe4a9f4c26
+          ref: 532bf16cb12b34eb2071bb86dedea86fad8432ec
           path: checkpoint-tooling
       - name: Check out exact historical preprocessing implementation
         uses: actions/checkout@v4
