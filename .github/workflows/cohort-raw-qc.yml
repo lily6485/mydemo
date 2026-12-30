@@ -114,6 +114,8 @@ jobs:
       - name: Clone and pin frozen OpenNeuro snapshot
         run: |
           set -euo pipefail
+          git config --global user.name "CogSci-16 public runner"
+          git config --global user.email "cogsci16-runner@users.noreply.github.com"
           datalad clone https://github.com/OpenNeuroDatasets/ds003838.git frozen_source
           git -C frozen_source checkout 2b2929557878cbd1278c7ef5281f6f875b74152a
           test "$(git -C frozen_source rev-parse HEAD)" = "2b2929557878cbd1278c7ef5281f6f875b74152a"
