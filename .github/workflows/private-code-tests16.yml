@@ -113,3 +113,5 @@ jobs:
 # Test event-window padding and overlap semantics for evidence packet 16.
 
 # Re-run after fixing test module import path 16.
+
+# Re-run after isolating pure event-window helper tests from optional MNE analysis dependencies 16.
