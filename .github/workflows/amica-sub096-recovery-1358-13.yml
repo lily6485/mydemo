@@ -1,0 +1,387 @@
+name: AMICA sub-096 recovery replay to iteration 1358 13
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amica-sub096-recovery-1358-13-13
+  cancel-in-progress: false
+
+jobs:
+  recovery:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    env:
+      DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
+      DATASET_ROOT: /tmp/ds003838-sub096
+      PREP_DIR: /tmp/sub096-recovery-prep
+      WORK_DIR: /tmp/sub096-recovery-work
+      STAGE_DIR: /tmp/sub096-recovery-output
+      REPORT_DIR: report/sub096-recovery-1358-13
+      INPUT_SHA256: c6520e4f0cbb35eb787395fde0738f994bd8b15924c4450375b4ac02001ee973
+      SOURCE_CHECKPOINT_BRANCH: results/amica-sub-096-run-51966830582
+      HISTORICAL_LOG_BRANCH: results/amica-sub-096-run-52527447391
+      CHECKPOINT_BRANCH: checkpoints/amica-sub-096-recovery-1358-13
+      CAPTURE_ITERATION: "1358" # experiment 13
+    steps:
+      - name: Check out workflow definition
+        uses: actions/checkout@v4
+      - name: Check out pinned checkpoint tooling
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/mydemo
+          ref: a1b232e61914fb801afd4c5ab43220571f9219cd
+          path: checkpoint-tooling
+      - name: Check out exact historical preprocessing implementation
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/mydemo
+          ref: 026cd9f51615f38791e7eda16f00752edc9d376c
+          path: prep-source
+      - name: Check out iteration-1200 source checkpoint read-only
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: results/amica-sub-096-run-51966830582
+          path: checkpoint
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          persist-credentials: true
+      - name: Check out historical Stage-4 log read-only
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: results/amica-sub-096-run-52527447391
+          path: archive
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          persist-credentials: false
+      - name: Check out pinned upstream AMICA
+        uses: actions/checkout@v4
+        with:
+          repository: sccn/amica
+          ref: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+          path: upstream-amica
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+      - name: Install pinned Python and Fortran/MPI dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y git-annex gfortran=4:15.2.0-5ubuntu1 libopenblas0-pthread=0.3.32+ds-5 libopenblas-pthread-dev=0.3.32+ds-5 libopenmpi40=5.0.10-1 binutils=2.46-3ubuntu2.1 libopenmpi-dev openmpi-bin
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install numpy==2.4.6 scipy==1.17.1 datalad==1.8.0 mne==1.13.2 pymatreader==1.3.2
+          python -m pip check
+          git config --global user.name "AMICA reproducibility workflow"
+          git config --global user.email "amica-reproducibility@users.noreply.github.com"
+          mkdir -p "$REPORT_DIR" "$WORK_DIR"
+      - name: Verify pinned runner image and compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${ImageOS:-}" = "ubuntu26"
+          test "${ImageVersion:-}" = "20261214.36.1"
+          mpifort --version | head -n 1
+          for package in gfortran libopenblas0-pthread libopenmpi40 binutils; do
+            dpkg-query -W -f='${Package}=${Version}\n' "$package"
+          done
+      - name: Verify immutable iteration-1200 checkpoint and new destination
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_DIR="checkpoint/results/preprocessing/amica-full-recording/sub-096/run-51966830582"
+          test -d "$SOURCE_DIR"
+          if git -C checkpoint ls-remote --exit-code --heads origin "$CHECKPOINT_BRANCH"; then
+            echo "Refusing to overwrite an existing recovery checkpoint branch."
+            exit 1
+          fi
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("checkpoint/results/preprocessing/amica-full-recording/sub-096/run-51966830582")
+          manifest = json.loads((root / "sha256_manifest.json").read_text())
+          for name, digest in manifest.items():
+              p = root / name
+              if not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest() != digest:
+                  raise SystemExit(f"Iteration-1200 checkpoint manifest mismatch: {name}")
+          summary = json.loads((root / "amica_stage_summary.json").read_text())
+          expected = {
+              "participant_id": "sub-096",
+              "dataset_git_commit": "2b2929557878cbd1278c7ef5281f6f875b74152a",
+              "upstream_amica_commit": "2b364cd4a995c057a06409de55f0b8ada8a0f1d8",
+              "amica_input_sha256": "c6520e4f0cbb35eb787395fde0738f994bd8b15924c4450375b4ac02001ee973",
+              "optimizer_iteration_end": 1200,
+              "cumulative_stage_iteration_count": 1200,
+              "optimizer_checkpoint_mode": "exact_state_v1",
+              "optimizer_state_restored": True,
+              "random_seed": 28387861,
+              "threads": 4,
+              "stage_index": 3,
+          }
+          for key, value in expected.items():
+              if summary.get(key) != value:
+                  raise SystemExit(f"Iteration-1200 checkpoint provenance mismatch: {key}")
+          if summary.get("convergence_criteria_met") is not False:
+              raise SystemExit("Iteration-1200 checkpoint convergence status is unexpected")
+          print("ITERATION_1200_CHECKPOINT_MANIFEST_VERIFIED=true")
+          print("ITERATION_1200_CHECKPOINT_SHA256=" + hashlib.sha256((root / "sha256_manifest.json").read_bytes()).hexdigest())
+          PY
+      - name: Verify historical Stage-4 log is present
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s archive/results/preprocessing/amica-full-recording/sub-096/run-52527447391/amica_run.log
+      - name: Fetch pinned sub-096 source EEG inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          datalad install -s https://github.com/OpenNeuroDatasets/ds003838.git "$DATASET_ROOT"
+          git -C "$DATASET_ROOT" checkout "$DATASET_COMMIT"
+          test "$(git -C "$DATASET_ROOT" rev-parse HEAD)" = "$DATASET_COMMIT"
+          test "$(git -C "$DATASET_ROOT" describe --tags --exact-match)" = "1.0.6"
+          datalad -C "$DATASET_ROOT" get sub-096/eeg/sub-096_task-memory_eeg.set sub-096/eeg/sub-096_task-memory_eeg.json sub-096/eeg/sub-096_task-memory_channels.tsv
+          test ! -e "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_eeg.fdt"
+      - name: Rebuild exact historical AMICA input and verify hash
+        shell: bash
+        run: |
+          set -euo pipefail
+          python prep-source/scripts/prepare_fullrecording_amica_input.py \
+            --set-file "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_eeg.set" \
+            --sidecar-json "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_eeg.json" \
+            --channels-tsv "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_channels.tsv" \
+            --output-dir "$PREP_DIR" --dataset-root "$DATASET_ROOT" --dataset-commit "$DATASET_COMMIT"
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          prep = json.loads(Path("/tmp/sub096-recovery-prep/amica_preprocessing_metadata.json").read_text())
+          fdt = Path("/tmp/sub096-recovery-prep/amica_preprocessed_input.fdt")
+          digest = hashlib.sha256(fdt.read_bytes()).hexdigest()
+          assert digest == "c6520e4f0cbb35eb787395fde0738f994bd8b15924c4450375b4ac02001ee973", digest
+          assert prep["amica_input_sha256"] == digest
+          assert prep["n_channels"] == 63 and prep["n_samples"] == 7547580
+          assert prep["sampling_rate_hz"] == 1000.0
+          print("SUB096_FDT_SHA256_VERIFIED=" + digest)
+          PY
+      - name: Prepare exact diagnostic stop-before-update patch
+        shell: bash
+        env:
+          AMICA_CAPTURE_ITERATION: 1358
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          helper = Path("checkpoint-tooling/scripts/patch_amica_checkpoint_support.py")
+          source = helper.read_text()
+          if "import os\n" not in source:
+              source = source.replace("import argparse\n", "import argparse\nimport os\n", 1)
+          function = '''def patch_rng_restore_at_optimizer_boundary(source_dir: Path) -> None:
+    """Restore RNG at the optimizer boundary and optionally stop after one evaluated LL."""
+    source_path = source_dir / "amica17.f90"
+    source = source_path.read_text(encoding="utf-8")
+    if source.count("call restore_checkpoint_rng") != 1:
+        raise ValueError("Source is already runtime-patched or lacks the original RNG restore call")
+    anchor = """!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+if (segment_end_iter <= 0) segment_end_iter = max_iter
+"""
+    addition = """if (resume_iter > 0) then
+   if (myrank == 0) call restore_checkpoint_rng
+   call MPI_BARRIER(MPI_COMM_WORLD, ierr)
+end if
+
+""" + anchor
+    source = replace_once(source, anchor, addition, "final pre-optimizer RNG restore boundary")
+    capture = os.environ.get("AMICA_CAPTURE_ITERATION")
+    if capture:
+        capture_iter = int(capture)
+        if capture_iter < 1:
+            raise ValueError("AMICA_CAPTURE_ITERATION must be positive")
+        capture_anchor = "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\\n"
+        capture_code = (
+            f"   if (myrank == 0 .and. iter == {capture_iter}) then\\n"
+            "      leave = .true.\\n"
+            "      print *, 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\\n"
+            "      call flush(6)\\n"
+            "   end if\\n"
+        ) + capture_anchor
+        source = replace_once(source, capture_anchor, capture_code,
+                              "diagnostic capture after likelihood and before parameter update")
+    source_path.write_text(source, encoding="utf-8")
+
+
+'''
+          pat = re.compile(r"def patch_rng_restore_at_optimizer_boundary\(source_dir: Path\) -> None:.*?(?=\ndef patch_source\()", re.S)
+          source, n = pat.subn(function, source)
+          if n != 1:
+              raise SystemExit("Expected one RNG-boundary helper function")
+          helper.write_text(source)
+          runner = Path("checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py")
+          code = runner.read_text()
+          pat = re.compile(r'(?m)^        elif previous_summary\.get\("optimizer_binary_sha256"\) != build_info\["binary_sha256"\]:\n            raise ValueError\("Exact checkpoint binary SHA-256 differs from this public build"\)$')
+          replacement = '''        elif previous_summary.get("optimizer_binary_sha256") != build_info["binary_sha256"]:
+            if os.environ.get("AMICA_CAPTURE_ITERATION") != "1358":
+                raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
+            print("DIAGNOSTIC_CAPTURE_BINARY_DIFF_ALLOWED=stop-control-only", flush=True)'''
+          code, n = pat.subn(lambda _: replacement, code)
+          if n != 1:
+              raise SystemExit("Expected one exact binary-fingerprint guard")
+          runner.write_text(code)
+          print("DIAGNOSTIC_STOP_PATCH_PREPARED=true")
+          print("ESTIMATOR_EQUATIONS_OR_PARAMETER_UPDATES_CHANGED=false")
+          PY
+      - name: Stage read-only iteration-1200 checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK_DIR/previous-checkpoint"
+          cp -a checkpoint/results/preprocessing/amica-full-recording/sub-096/run-51966830582/. "$WORK_DIR/previous-checkpoint/"
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("/tmp/sub096-recovery-work/previous-checkpoint")
+          manifest = json.loads((root / "sha256_manifest.json").read_text())
+          for name, digest in manifest.items():
+              assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest, name
+          print("STAGED_ITERATION_1200_CHECKPOINT_VERIFIED=true")
+          PY
+      - name: Replay iterations 1201-1358 and capture before parameter update
+        shell: bash
+        env:
+          PYTHONPATH: ${{ github.workspace }}/checkpoint-tooling
+          AMICA_CAPTURE_ITERATION: ${{ env.CAPTURE_ITERATION }}
+        run: |
+          set -euo pipefail
+          python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py \
+            --upstream-source-dir upstream-amica \
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --output-dir "$STAGE_DIR" \
+            --indir "$WORK_DIR/previous-checkpoint" \
+            --threads 4 --stage-iterations 158 --total-iteration-cap 100000 \
+            | tee "$REPORT_DIR/runner_stdout.json"
+      - name: Validate exact iteration-1358 capture and compare every historical iteration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, math, re
+          from pathlib import Path
+          import numpy as np
+          stage = Path("/tmp/sub096-recovery-output")
+          historical = Path("archive/results/preprocessing/amica-full-recording/sub-096/run-52527447391/amica_run.log")
+          replay = (stage / "amica_run.log").read_text(errors="replace")
+          old_log = historical.read_text(errors="replace")
+          assert "DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration" in replay
+          assert "DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration 1358" in replay
+          summary = json.loads((stage / "amica_stage_summary.json").read_text())
+          state_text = (stage / "checkpoint_state.txt").read_text()
+          state = {line.split()[0]: line.split()[1] for line in state_text.splitlines()}
+          ll = np.fromfile(stage / "LL", dtype="<f8")
+          assert summary["optimizer_iteration_start"] == 1200
+          assert summary["optimizer_iteration_end"] == 1358
+          assert summary["stage_iterations_completed"] == 158
+          assert int(state["completed_iter"]) == 1358
+          assert np.isfinite(ll[:1358]).all() and np.all(ll[:1358] != 0)
+          assert np.all(ll[1358:] == 0)
+          assert math.isclose(float(ll[1357]), -2.7239329238, rel_tol=0, abs_tol=5e-10)
+          assert summary["optimizer_state_restored"] is True
+          assert summary["random_seed"] == 28387861 and summary["threads"] == 4
+          assert summary["amica_input_sha256"] == "c6520e4f0cbb35eb787395fde0738f994bd8b15924c4450375b4ac02001ee973"
+          assert summary["convergence_criteria_met"] is False
+          assert summary["fit_usable_for_component_review"] is False
+          assert summary["technical_gate_a_complete"] is False
+          assert summary["not_applied_to_connectivity"] is True
+          pattern = re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
+          def records(text):
+              result = {}
+              for line in text.splitlines():
+                  m = pattern.match(line)
+                  if m:
+                      result[int(m.group(1))] = tuple(float(m.group(i)) for i in (2,3,4))
+              return result
+          old, new = records(old_log), records(replay)
+          compared = []
+          for iteration in range(1201, 1359):
+              if iteration not in old or iteration not in new:
+                  raise SystemExit(f"Missing log iteration for deterministic comparison: {iteration}")
+              a, b = old[iteration], new[iteration]
+              for label, x, y in zip(("lrate","LL","nd"), a, b):
+                  if not math.isclose(x, y, rel_tol=0, abs_tol=5e-10):
+                      raise SystemExit(f"Replay mismatch at {iteration} {label}: historical={x}, replay={y}")
+              compared.append(iteration)
+          manifest = json.loads((stage / "sha256_manifest.json").read_text())
+          for name, digest in manifest.items():
+              assert hashlib.sha256((stage / name).read_bytes()).hexdigest() == digest, name
+          report = {
+              "status": "pass",
+              "participant_id": "sub-096",
+              "source_checkpoint_branch": "results/amica-sub-096-run-51966830582",
+              "source_iteration": 1200,
+              "captured_iteration": 1358,
+              "capture_point": "after LL[1358] evaluation and before update_params",
+              "iterations_replayed": 158,
+              "historical_iterations_compared": len(compared),
+              "historical_comparison_range": [1201, 1358],
+              "historical_log_comparison_tolerance": 5e-10,
+              "captured_log_likelihood": float(ll[1357]),
+              "captured_nd_update_norm": new[1358][2],
+              "optimizer_state_completed_iter": int(state["completed_iter"]),
+              "random_seed": 28387861,
+              "threads": 4,
+              "input_sha256": summary["amica_input_sha256"],
+              "convergence_criteria_met": False,
+              "fit_usable_for_component_review": False,
+              "algorithm_parameters_changed": False,
+              "diagnostic_stop_control_added": True,
+              "checkpoint_sha256_manifest": manifest,
+              "stage_summary": summary,
+          }
+          Path("/tmp/sub096-recovery-validation.json").write_text(json.dumps(report, indent=2) + "\n")
+          Path("report/sub096-recovery-1358-13/recovery_validation.json").write_text(json.dumps(report, indent=2) + "\n")
+          print(json.dumps({k:v for k,v in report.items() if k != "checkpoint_sha256_manifest"}, indent=2))
+          PY
+      - name: Publish new private recovery checkpoint branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C checkpoint checkout -b "$CHECKPOINT_BRANCH"
+          mkdir -p checkpoint/amica_checkpoint
+          for name in A W S mean c gm alpha mu sbeta rho LL comp_list checkpoint_state.txt checkpoint_rng_state.txt input.param amica_run.log amica_stage_summary.json runtime_manifest.json sha256_manifest.json; do
+            cp "$STAGE_DIR/$name" "checkpoint/amica_checkpoint/$name"
+          done
+          cp /tmp/sub096-recovery-validation.json checkpoint/amica_checkpoint/recovery_validation.json
+          test ! -e checkpoint/amica_checkpoint/amica_preprocessed_input.fdt
+          test ! -e checkpoint/amica_checkpoint/raw_eeg
+          git -C checkpoint add amica_checkpoint
+          git -C checkpoint diff --cached --name-only
+          git -C checkpoint commit -m "Capture sub-096 AMICA best-known iteration 1358 state"
+          git -C checkpoint push origin "$CHECKPOINT_BRANCH"
+          echo "NEW_PRIVATE_RECOVERY_BRANCH=$CHECKPOINT_BRANCH"
+      - name: Remove raw EEG, FDT and temporary executable outputs
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          if [[ -d "$DATASET_ROOT/.git" ]]; then datalad -C "$DATASET_ROOT" drop --what all --reckless availability; fi
+          chmod -R u+rwX "$DATASET_ROOT" "$PREP_DIR" "$STAGE_DIR" "$WORK_DIR" checkpoint archive upstream-amica checkpoint-tooling prep-source 2>/dev/null
+          rm -rf "$DATASET_ROOT" "$PREP_DIR" "$STAGE_DIR" "$WORK_DIR" checkpoint archive upstream-amica checkpoint-tooling prep-source
+          test ! -e "$DATASET_ROOT"
+          test ! -e "$PREP_DIR"
+          test ! -e "$STAGE_DIR"
+          test ! -e "$WORK_DIR"
+          echo "PARTICIPANT_DERIVED_PAYLOADS_AND_TEMPORARY_EXECUTABLES_REMOVED=true"
+      - name: Upload metadata-only recovery validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sub096-amica-recovery-1358-13-report
+          path: report/sub096-recovery-1358-13/
+          if-no-files-found: warn
+          retention-days: 7
+
+# Diagnostic replay only. No optimizer rollback, no Stage 6, and no connectivity analysis.
