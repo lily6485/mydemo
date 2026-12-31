@@ -52,7 +52,7 @@ The recovery checkpoint at iteration 1358 is deliberately captured **after LL[13
 
 Therefore every 13-A arm must first restore the saved RNG and optimizer controls, recompute the deterministic iteration-1358 sufficient statistics from the same input/model state, and apply exactly that pending iteration-1358 update once before entering iteration 1359. Source inspection confirms `get_updates_and_likelihood` contains no random-number calls in the pinned upstream source, so recomputing its sufficient statistics does not consume the saved RNG stream. The diagnostic runner patcher is stored alongside this protocol and must pass Python syntax checks before any fit starts.
 
-The first acceptance test remains strict: the baseline must reproduce historical LL, learning-rate, and `nd` records for 1359–1362 within absolute tolerance `5e-10`. If it does not, stop; do not interpret either ablation. The pending-update replay is a necessary execution-boundary correction, not an estimator change.
+The first acceptance test remains strict: the baseline must reproduce historical LL, learning-rate, and `nd` records for 1359–1362 within absolute tolerance `5e-10`. If it does not, stop; do not interpret either ablation. The native-loop replay is a necessary execution-boundary correction, not an estimator-equation change.
 
 ## Experiment 13-A: one-step controlled attribution
 
