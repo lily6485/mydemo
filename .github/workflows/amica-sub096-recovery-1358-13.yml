@@ -237,43 +237,39 @@ jobs:
               raise SystemExit("Expected one exact binary-fingerprint guard")
           legacy_start = code.index("        if selected_profile == \"legacy\":")
           legacy_end = code.index("        n_components, state = validate_previous_checkpoint(", legacy_start)
-          legacy_replacement = '''        if selected_profile == "legacy":
-              if (
-                  original_summary.get("stop_reason") == "max_iter_or_unknown_exit"
-                  and original_summary.get("convergence_criteria_met") is False
-              ):
-                  saved_state = parse_checkpoint_state(previous / "checkpoint_state.txt")
-                  saved_ll = np.fromfile(previous / "LL", dtype="<f8")
-                  min_dll = float(original_summary.get("runtime_thresholds", {}).get("min dll", float("nan")))
-                  recomputed_numincs = recompute_min_dll_counter(
-                      saved_ll, int(saved_state["completed_iter"]), min_dll
-                  )
-                  if int(saved_state["numincs"]) != recomputed_numincs:
-                      raise ValueError(
-                          "Non-converged legacy checkpoint counter does not match the "
-                          "corrected non-negative LL-increment rule"
-                      )
-                  print("LEGACY_NONCONVERGED_MAX_ITER_CHECKPOINT_ACCEPTED=true", flush=True)
-              elif (
-                  original_summary.get("stop_reason") == "likelihood_increment_threshold"
-                  and original_summary.get("convergence_criteria_met") is True
-              ):
-                  migrated_previous = outdir / "_migrated_previous_checkpoint"
-                  migration_audit = migrate_legacy_likelihood_checkpoint(
-                      previous, migrated_previous,
-                      participant_id=participant_id,
-                      input_sha=prep["amica_input_sha256"],
-                      total_cap=args.total_iteration_cap,
-                      legacy_source_hashes=candidate_hashes["legacy"],
-                      migrated_source_hashes=candidate_hashes["legacy_counter_migrated"],
-                  )
-                  previous = migrated_previous
-                  expected_patch_hashes = candidate_hashes["legacy_counter_migrated"]
-              else:
-                  raise ValueError(
-                      "Legacy AMICA checkpoint is neither a verified non-converged max-iteration "
-                      "checkpoint nor a supported false-positive convergence stop"
-                  )
+          legacy_replacement = "\n".join([
+              "        if selected_profile == \"legacy\":",
+              "            if (",
+              "                original_summary.get(\"stop_reason\") == \"max_iter_or_unknown_exit\"",
+              "                and original_summary.get(\"convergence_criteria_met\") is False",
+              "            ):",
+              "                saved_state = parse_checkpoint_state(previous / \"checkpoint_state.txt\")",
+              "                saved_ll = np.fromfile(previous / \"LL\", dtype=\"<f8\")",
+              "                min_dll = float(original_summary.get(\"runtime_thresholds\", {}).get(\"min dll\", float(\"nan\")))",
+              "                recomputed_numincs = recompute_min_dll_counter(",
+              "                    saved_ll, int(saved_state[\"completed_iter\"]), min_dll",
+              "                )",
+              "                if int(saved_state[\"numincs\"]) != recomputed_numincs:",
+              "                    raise ValueError(\"Non-converged legacy checkpoint counter does not match the corrected non-negative LL-increment rule\")",
+              "                print(\"LEGACY_NONCONVERGED_MAX_ITER_CHECKPOINT_ACCEPTED=true\", flush=True)",
+              "            elif (",
+              "                original_summary.get(\"stop_reason\") == \"likelihood_increment_threshold\"",
+              "                and original_summary.get(\"convergence_criteria_met\") is True",
+              "            ):",
+              "                migrated_previous = outdir / \"_migrated_previous_checkpoint\"",
+              "                migration_audit = migrate_legacy_likelihood_checkpoint(",
+              "                    previous, migrated_previous,",
+              "                    participant_id=participant_id,",
+              "                    input_sha=prep[\"amica_input_sha256\"],",
+              "                    total_cap=args.total_iteration_cap,",
+              "                    legacy_source_hashes=candidate_hashes[\"legacy\"],",
+              "                    migrated_source_hashes=candidate_hashes[\"legacy_counter_migrated\"],",
+              "                )",
+              "                previous = migrated_previous",
+              "                expected_patch_hashes = candidate_hashes[\"legacy_counter_migrated\"]",
+              "            else:",
+              "                raise ValueError(\"Legacy AMICA checkpoint is neither a verified non-converged max-iteration checkpoint nor a supported false-positive convergence stop\")",
+          ]) + "\n"
           code = code[:legacy_start] + legacy_replacement + code[legacy_end:]
           runner.write_text(code)
           import py_compile
