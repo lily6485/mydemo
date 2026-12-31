@@ -189,16 +189,16 @@ jobs:
               """Restore RNG at the optimizer boundary and optionally stop after one evaluated LL."""
               source_path = source_dir / "amica17.f90"
               source = source_path.read_text(encoding="utf-8")
-                  "call restore_checkpoint_rng\n"
+              if source.count("call restore_checkpoint_rng") != 1:
                   raise ValueError("Source is already runtime-patched or lacks the original RNG restore call")
-                  "!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\n"
+              anchor = """!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
           if (segment_end_iter <= 0) segment_end_iter = max_iter
           """
               addition = """if (resume_iter > 0) then
              if (myrank == 0) call restore_checkpoint_rng
              call MPI_BARRIER(MPI_COMM_WORLD, ierr)
           end if
-          
+
           """ + anchor
               source = replace_once(source, anchor, addition, "final pre-optimizer RNG restore boundary")
               capture = os.environ.get("AMICA_CAPTURE_ITERATION")
@@ -206,7 +206,7 @@ jobs:
                   capture_iter = int(capture)
                   if capture_iter < 1:
                       raise ValueError("AMICA_CAPTURE_ITERATION must be positive")
-                  "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\n",
+                  capture_anchor = "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\n"
                   capture_code = (
                       f"   if (myrank == 0 .and. iter == {capture_iter}) then\n"
                       "      leave = .true.\n"
@@ -217,8 +217,8 @@ jobs:
                   source = replace_once(source, capture_anchor, capture_code,
                                         "diagnostic capture after likelihood and before parameter update")
               source_path.write_text(source, encoding="utf-8")
-          
-          
+
+
           ''')
           pat = re.compile(r"def patch_rng_restore_at_optimizer_boundary\(source_dir: Path\) -> None:.*?(?=\ndef patch_source\()", re.S)
           source, n = pat.subn(lambda _: function, source)
