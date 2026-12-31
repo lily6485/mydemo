@@ -39,7 +39,7 @@ jobs:
           out_dir.mkdir(parents=True, exist_ok=True)
 
           with queue.open("r", encoding="utf-8-sig", newline="") as f:
-              reader = csv.DictReader(f, delimiter="\\t")
+              reader = csv.DictReader(f, delimiter="\t")
               rows = list(reader)
               fields = list(reader.fieldnames or [])
           if len(rows) != 19 or not fields:
@@ -61,7 +61,7 @@ jobs:
 
           form = out_dir / "HUMAN_ADJUDICATION_FORM16.tsv"
           with form.open("w", encoding="utf-8", newline="") as f:
-              writer = csv.DictWriter(f, fieldnames=fields, delimiter="\\t", lineterminator="\\n")
+              writer = csv.DictWriter(f, fieldnames=fields, delimiter="\t", lineterminator="\n")
               writer.writeheader()
               for row in rows:
                   for key in additions:
