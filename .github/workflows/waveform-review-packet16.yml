@@ -122,7 +122,10 @@ jobs:
           test "$(find reports/raw_waveform_review/priority_packet16 -maxdepth 1 -name 'priority-[0-9][0-9]-samples16.tsv' | wc -l)" -eq 19
           test "$(find reports/raw_waveform_review/priority_packet16 -maxdepth 1 -name 'priority-[0-9][0-9]-annotations16.tsv' | wc -l)" -eq 19
           test -f reports/raw_waveform_review/priority_packet16/ADJUDICATION_EVIDENCE_INDEX16.tsv
-          echo "Sample-level evidence and BIDS channel metadata exported."
+          test "$(find reports/raw_waveform_review/priority_packet16 -maxdepth 1 -name 'priority-[0-9][0-9]-zero-boundaries16.tsv' | wc -l)" -eq 19
+          test "$(($(wc -l < reports/raw_waveform_review/priority_packet16/EEGLAB_IMPORT_CALIBRATION16.tsv) - 1))" -eq 19
+          python -m py_compile scripts/build_adjudication_evidence16.py scripts/adjudication_event_windows16.py
+          echo "Sample-level evidence, source-value audit, zero-boundary tables, and BIDS metadata exported."
 
       - name: Persist review packet only to private CogSci-16
         working-directory: cogsci16
