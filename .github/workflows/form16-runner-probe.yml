@@ -1,0 +1,12 @@
+name: Form 16 public runner probe
+on: push
+permissions:
+  contents: read
+jobs:
+  form16-probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm public runner for form 16
+        run: |
+          echo "FORM16_PUBLIC_RUNNER_OK=true"
+          echo "RUN_ID=$GITHUB_RUN_ID"
