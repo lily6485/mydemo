@@ -170,7 +170,7 @@ jobs:
       - name: Prepare exact diagnostic stop-before-update patch
         shell: bash
         env:
-          AMICA_CAPTURE_ITERATION: 1358
+          AMICA_CAPTURE_ITERATION: "1358"
         run: |
           set -euo pipefail
           python - <<'PY'
