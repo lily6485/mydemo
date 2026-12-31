@@ -206,7 +206,7 @@ jobs:
                   capture_iter = int(capture)
                   if capture_iter < 1:
                       raise ValueError("AMICA_CAPTURE_ITERATION must be positive")
-                  capture_anchor = "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\\n"
+                  capture_anchor = "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\n"
                   capture_code = (
                       f"   if (myrank == 0 .and. iter == {capture_iter}) then\n"
                       "      leave = .true.\n"
