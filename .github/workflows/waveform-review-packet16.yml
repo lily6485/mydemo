@@ -163,3 +163,5 @@ jobs:
           echo "Temporary source data cleanup attempted."
 
 # Re-render the private packet after adding per-channel normalized shape views 16.
+
+# Re-export evidence with BIDS events.tsv markers 16.
