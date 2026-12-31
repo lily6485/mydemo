@@ -86,7 +86,7 @@ jobs:
           AMICA_UPDATE_A: "1"
         run: |
           set -euo pipefail
-          python -m py_compile diagnostic-protocol/experiments/amica-sub096-optimizer-diagnostic-13/prepare_optimizer_diagnostic_13.py\n          python diagnostic-protocol/experiments/amica-sub096-optimizer-diagnostic-13/prepare_optimizer_diagnostic_13.py
+          python diagnostic-protocol/experiments/amica-sub096-optimizer-diagnostic-13/prepare_optimizer_diagnostic_13.py
       - name: Install pinned Python and Fortran/MPI dependencies
         shell: bash
         run: |
