@@ -170,7 +170,7 @@ jobs:
       - name: Prepare exact diagnostic stop-before-update patch
         shell: bash
         env:
-          AMICA_CAPTURE_ITERATION: ${{ env.CAPTURE_ITERATION }}
+          AMICA_CAPTURE_ITERATION: \${{ env.CAPTURE_ITERATION }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -180,8 +180,8 @@ jobs:
           if "import os\n" not in source:
               source = source.replace("import argparse\n", "import argparse\nimport os\n", 1)
           anchor = '''    source_path.write_text(
-          replace_once(source, anchor, addition, "final pre-optimizer RNG restore boundary"),
-          encoding="utf-8",
+              replace_once(source, anchor, addition, "final pre-optimizer RNG restore boundary"),
+              encoding="utf-8",
           )
           '''
           replacement = anchor + '''
@@ -191,13 +191,13 @@ jobs:
                   if capture_iter < 1:
                       raise ValueError("AMICA_CAPTURE_ITERATION must be positive")
                   source = source_path.read_text(encoding="utf-8")
-                  capture_anchor = "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\\n"
+                  capture_anchor = "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\n"
                   capture_code = (
-                      f"   if (myrank == 0 .and. iter == {capture_iter}) then\\n"
-                      "      leave = .true.\\n"
-                      "      print *, 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\\n"
-                      "      call flush(6)\\n"
-                      "   end if\\n"
+                      f"   if (myrank == 0 .and. iter == {capture_iter}) then\n"
+                      "      leave = .true.\n"
+                      "      print *, 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\n"
+                      "      call flush(6)\n"
+                      "   end if\n"
                   ) + capture_anchor
                   source = replace_once(source, capture_anchor, capture_code,
                                          "diagnostic capture after likelihood and before parameter update")
@@ -209,12 +209,12 @@ jobs:
           runner = Path("checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py")
           code = runner.read_text()
           old = '''        elif previous_summary.get("optimizer_binary_sha256") != build_info["binary_sha256"]:
-                  raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
+              raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
           '''
           new = '''        elif previous_summary.get("optimizer_binary_sha256") != build_info["binary_sha256"]:
-                  if os.environ.get("AMICA_CAPTURE_ITERATION") != "1358":
-                      raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
-                  print("DIAGNOSTIC_CAPTURE_BINARY_DIFF_ALLOWED=stop-control-only", flush=True)
+              if os.environ.get("AMICA_CAPTURE_ITERATION") != "1358":
+                  raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
+              print("DIAGNOSTIC_CAPTURE_BINARY_DIFF_ALLOWED=stop-control-only", flush=True)
           '''
           if code.count(old) != 1:
               raise SystemExit("Could not locate exact binary-fingerprint guard for diagnostic-only exception")
@@ -284,7 +284,7 @@ jobs:
           assert summary["fit_usable_for_component_review"] is False
           assert summary["technical_gate_a_complete"] is False
           assert summary["not_applied_to_connectivity"] is True
-          pattern = re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)")
+          pattern = re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           def records(text):
               result = {}
               for line in text.splitlines():
@@ -329,7 +329,7 @@ jobs:
               "checkpoint_sha256_manifest": manifest,
               "stage_summary": summary,
           }
-          Path("/tmp/sub096-recovery-validation.json").write_text(json.dumps(report, indent=2) + "\\n")
+          Path("/tmp/sub096-recovery-validation.json").write_text(json.dumps(report, indent=2) + "\n")
           Path("report/sub096-recovery-1358/recovery_validation.json").write_text(json.dumps(report, indent=2) + "\\n")
           print(json.dumps({k:v for k,v in report.items() if k != "checkpoint_sha256_manifest"}, indent=2))
           PY
