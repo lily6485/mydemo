@@ -3,5 +3,5 @@
   "mode": "smoke",
   "replicates": 2,
   "seed": 20261231,
-  "request_nonce": "shared-registered-runner-20261231"
+  "request_nonce": "branch-gated-runner-20261231"
 }
