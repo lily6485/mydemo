@@ -172,3 +172,5 @@ jobs:
 # Re-export nearby event context around each interval 16.
 
 # Re-render baseline-centered amplitude and demeaned shape views 16.
+
+# Audit MNE EEGLAB import calibration and source value ranges 16.
