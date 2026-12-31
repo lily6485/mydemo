@@ -1,5 +1,5 @@
 {
-  "request": "PURSUE 40-trial within-block circular-shift null simulation",
+  "request": "PURSUE 40-trial within-block circular-shift null simulation 20",
   "status": "authorized",
   "formal_replicates": 2000,
   "seed": 20261229,
@@ -7,7 +7,7 @@
   "source_dataset_commit": "e23b1711983de2561c7dc40cc2736ed346a8d651",
   "compute_repository": "lily6485/mydemo",
   "compute_branch": "compute/surprise-eeg-pursue",
-  "implementation_commit": "95124d2bccd8f22c05259fbf0a59cc6266f59907",
+  "implementation_commit": "4215ac11569452578fd3f70c991d2e0769f36111",
   "workflow": ".github/workflows/pursue-circular-shift-full.yml",
   "protocol": "Rotate all 15 frozen candidate predictor columns jointly by independent uniform nonzero circular offsets 1..39 within each original participant x 40-trial block; rotate complete raw blocks before applying included_primary; keep outcomes, trial identities and nuisance variables fixed; evaluate frozen candidate families using LOSO.",
   "expected_complete_subjects": 270,
@@ -56,5 +56,15 @@
       "resume": "Restore the existing complete 2000-replicate checkpoint. Resume repair using a separate repair cursor/RNG state checkpointed every 25 replicates; no new null simulations should be generated."
     },
     "incremental_repair": "Repair computes only the non-target metric and valid-fold count, verifies each replicate offset digest, and atomically saves repair cursor plus RNG state every 25 replicates. Workflow cache keys include run_attempt so updated checkpoint state is saved after retries."
+  },
+  "workflow_name": "PURSUE 40-trial circular-shift null simulation (2000 replicates) 20",
+  "last_attempt": {
+    "run_id": 52871261024,
+    "conclusion": "cancelled",
+    "runtime_minutes": 360,
+    "compute_step": "cancelled_at_workflow_timeout",
+    "checkpoint_persist_step": "success",
+    "validation_and_upload": "skipped",
+    "note": "The 6-hour hosted runner limit stopped the compute step. The always-run checkpoint persistence step succeeded. Resume from the saved checkpoint; do not regenerate the 2000 null simulations."
   }
 }
