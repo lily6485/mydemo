@@ -33,21 +33,23 @@ def patch_helper() -> None:
     )
     start = text.index("def patch_rng_restore_at_optimizer_boundary(")
     end = text.index("\ndef patch_source(", start)
-    function = "\n".join([
+    function = chr(10).join([
         "def patch_rng_restore_at_optimizer_boundary(source_dir: Path) -> None:",
         "    \"\"\"Restore the saved RNG and capture the requested likelihood before update.\"\"\"",
         "    source_path = source_dir / \"amica17.f90\"",
         "    source = source_path.read_text(encoding=\"utf-8\")",
         "    if source.count(\"call restore_checkpoint_rng\") != 1:",
         "        raise ValueError(\"Source is already runtime-patched or lacks the original RNG restore call\")",
-        "    anchor = \"\\\n\".join([",
+        "    anchor = chr(10).join([",
         "        \"!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\",",
         "        \"if (segment_end_iter <= 0) segment_end_iter = max_iter\",",
-        "    ]) + \"\\\n\"",
-        "    addition = \"if (resume_iter > 0) then\\\n\" +",
-        "        \"   if (myrank == 0) call restore_checkpoint_rng\\\n\" +",
-        "        \"   call MPI_BARRIER(MPI_COMM_WORLD, ierr)\\\n\" +",
-        "        \"end if\\\n\\\n\" + anchor",
+        "    ]) + chr(10)",
+        "    addition = (",
+        "        \"if (resume_iter > 0) then\" + chr(10)",
+        "        + \"   if (myrank == 0) call restore_checkpoint_rng\" + chr(10)",
+        "        + \"   call MPI_BARRIER(MPI_COMM_WORLD, ierr)\" + chr(10)",
+        "        + \"end if\" + chr(10) + chr(10) + anchor",
+        "    )",
         "    source = replace_once(source, anchor, addition, \"final pre-optimizer RNG restore boundary\")",
         "",
         "    capture = os.environ.get(\"AMICA_CAPTURE_ITERATION\")",
@@ -55,18 +57,18 @@ def patch_helper() -> None:
         "        capture_iter = int(capture)",
         "        if capture_iter < 1:",
         "            raise ValueError(\"AMICA_CAPTURE_ITERATION must be positive\")",
-        "        capture_anchor = \"   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\\\n\"",
+        "        capture_anchor = \"   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\" + chr(10)",
         "        capture_code = (",
-        "            f\"   if (myrank == 0 .and. iter == {capture_iter}) then\\\n\"",
-        "            \"      leave = .true.\\\n\"",
-        "            \"      print *, 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\\\n\"",
-        "            \"      call flush(6)\\\n\"",
-        "            \"   end if\\\n\"",
-        "        ) + capture_anchor",
+        "            f\"   if (myrank == 0 .and. iter == {capture_iter}) then\" + chr(10)",
+        "            + \"      leave = .true.\" + chr(10)",
+        "            + \"      print *, 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\" + chr(10)",
+        "            + \"      call flush(6)\" + chr(10)",
+        "            + \"   end if\" + chr(10) + capture_anchor",
+        "        )",
         "        source = replace_once(source, capture_anchor, capture_code,",
         "                              \"diagnostic capture after likelihood and before parameter update\")",
         "    source_path.write_text(source, encoding=\"utf-8\")"
-    ]) + "\n"
+    ]) + chr(10)
 
 
 def patch_runner() -> None:
