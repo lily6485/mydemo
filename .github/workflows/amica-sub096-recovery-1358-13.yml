@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: amica-sub096-recovery-1358-13-13
+  group: amica-sub096-recovery-1358-13
   cancel-in-progress: false
 
 jobs:
@@ -255,7 +255,7 @@ jobs:
         shell: bash
         env:
           PYTHONPATH: ${{ github.workspace }}/checkpoint-tooling
-          AMICA_CAPTURE_ITERATION: ${{ env.CAPTURE_ITERATION }}
+          AMICA_CAPTURE_ITERATION: "1358"
         run: |
           set -euo pipefail
           python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py \
