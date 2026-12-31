@@ -199,7 +199,6 @@ jobs:
         run: |
           set -euo pipefail
           python diagnostic-protocol/experiments/amica-sub096-optimizer-diagnostic-13/prepare_optimizer_diagnostic_13.py
-          grep -q "PENDING_ITERATION_1358_UPDATE_REPLAY_ENABLED=true" <(python diagnostic-protocol/experiments/amica-sub096-optimizer-diagnostic-13/prepare_optimizer_diagnostic_13.py 2>&1) || true
       - name: Stage read-only iteration-1358 checkpoint separately for each arm
         shell: bash
         run: |
@@ -238,6 +237,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p "$REPORT_DIR/baseline"
           python - <<'PY'
           import hashlib, json, math, re
           from pathlib import Path
@@ -245,10 +245,10 @@ jobs:
           stage = Path("/tmp/sub096-diagnostic-output/baseline")
           old_log = Path("archive/results/preprocessing/amica-full-recording/sub-096/run-52527447391/amica_run.log").read_text(errors="replace")
           replay = (stage / "amica_run.log").read_text(errors="replace")
-          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\\s+1362\\b", replay)
-          assert "do_newton =            1" in replay or re.search(r"do_newton\\s*=\\s*1", replay)
-          assert re.search(r"update_A\\s*=\\s*1", replay)
-          pattern = re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)")
+          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\s+1362\b", replay)
+          assert "do_newton =            1" in replay or re.search(r"do_newton\s*=\s*1", replay)
+          assert re.search(r"update_A\s*=\s*1", replay)
+          pattern = re.compile(r"^\s*iter\s+(\\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           def records(text):
               out = {}
               for line in text.splitlines():
@@ -286,15 +286,15 @@ jobs:
               "fit_usable_for_component_review":False,"not_for_connectivity":True,
               "checkpoint_resume_eligible":False
           }
-          Path("/tmp/sub096-diagnostic-report-baseline.json").write_text(json.dumps(report,indent=2)+"\\n")
-          Path("report/sub096-optimizer-diagnostic-13/baseline/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\\n")
+          Path("/tmp/sub096-diagnostic-report-baseline.json").write_text(json.dumps(report,indent=2)+"\n")
+          Path("report/sub096-optimizer-diagnostic-13/baseline/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\n")
           print("BASELINE_HISTORICAL_REPLAY_1359_1362=PASS")
           PY
       - name: Publish isolated baseline diagnostic checkpoint
         shell: bash
         env:
           ARM: baseline
-          DEST_BRANCH: ${{ env.BASELINE_BRANCH }}
+          DEST_BRANCH: checkpoints/amica-sub-096-optimizer-baseline-13
         run: |
           set -euo pipefail
           if git -C checkpoint ls-remote --exit-code --heads origin "$DEST_BRANCH"; then exit 1; fi
@@ -333,15 +333,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p "$REPORT_DIR/newton-off"
           python - <<'PY'
           import hashlib, json, re
           from pathlib import Path
           import numpy as np
           stage=Path("/tmp/sub096-diagnostic-output/newton-off")
           log=(stage/"amica_run.log").read_text(errors="replace")
-          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\\s+1362\\b",log)
-          assert re.search(r"do_newton\\s*=\\s*0",log)
-          assert re.search(r"update_A\\s*=\\s*1",log)
+          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\s+1362\b",log)
+          assert re.search(r"do_newton\s*=\s*0",log)
+          assert re.search(r"update_A\s*=\s*1",log)
           summary=json.loads((stage/"amica_stage_summary.json").read_text())
           assert summary["optimizer_iteration_start"]==1358 and summary["optimizer_iteration_end"]==1362
           assert summary["convergence_criteria_met"] is False
@@ -357,19 +358,19 @@ jobs:
                   "records":{},"parameter_arrays":arrays,"convergence_criteria_met":False,
                   "fit_usable_for_component_review":False,"not_for_connectivity":True,
                   "checkpoint_resume_eligible":False}
-          pattern=re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)")
+          pattern=re.compile(r"^\s*iter\s+(\\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           for line in log.splitlines():
               m=pattern.match(line)
               if m and 1358<int(m.group(1))<=1362:
                   report["records"][m.group(1)]={"lrate":float(m.group(2)),"LL":float(m.group(3)),"nd":float(m.group(4))}
-          Path("report/sub096-optimizer-diagnostic-13/newton-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\\n")
+          Path("report/sub096-optimizer-diagnostic-13/newton-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\n")
           print("NEWTON_OFF_ARM_VALIDATED=true")
           PY
       - name: Publish isolated Newton-off diagnostic checkpoint
         shell: bash
         env:
           ARM: newton-off
-          DEST_BRANCH: ${{ env.NEWTON_OFF_BRANCH }}
+          DEST_BRANCH: checkpoints/amica-sub-096-optimizer-newton-off-13
         run: |
           set -euo pipefail
           if git -C checkpoint ls-remote --exit-code --heads origin "$DEST_BRANCH"; then exit 1; fi
@@ -408,15 +409,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p "$REPORT_DIR/A-off"
           python - <<'PY'
           import hashlib, json, re
           from pathlib import Path
           import numpy as np
           stage=Path("/tmp/sub096-diagnostic-output/A-off")
           log=(stage/"amica_run.log").read_text(errors="replace")
-          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\\s+1362\\b",log)
-          assert re.search(r"do_newton\\s*=\\s*1",log)
-          assert re.search(r"update_A\\s*=\\s*0",log)
+          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\s+1362\b",log)
+          assert re.search(r"do_newton\s*=\s*1",log)
+          assert re.search(r"update_A\s*=\s*0",log)
           summary=json.loads((stage/"amica_stage_summary.json").read_text())
           assert summary["optimizer_iteration_start"]==1358 and summary["optimizer_iteration_end"]==1362
           assert summary["convergence_criteria_met"] is False
@@ -432,19 +434,19 @@ jobs:
                   "records":{},"parameter_arrays":arrays,"convergence_criteria_met":False,
                   "fit_usable_for_component_review":False,"not_for_connectivity":True,
                   "checkpoint_resume_eligible":False}
-          pattern=re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)")
+          pattern=re.compile(r"^\s*iter\s+(\\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           for line in log.splitlines():
               m=pattern.match(line)
               if m and 1358<int(m.group(1))<=1362:
                   report["records"][m.group(1)]={"lrate":float(m.group(2)),"LL":float(m.group(3)),"nd":float(m.group(4))}
-          Path("report/sub096-optimizer-diagnostic-13/A-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\\n")
+          Path("report/sub096-optimizer-diagnostic-13/A-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\n")
           print("A_UPDATE_OFF_ARM_VALIDATED=true")
           PY
       - name: Publish isolated A-update-off diagnostic checkpoint
         shell: bash
         env:
           ARM: A-off
-          DEST_BRANCH: ${{ env.A_OFF_BRANCH }}
+          DEST_BRANCH: checkpoints/amica-sub-096-optimizer-A-off-13
         run: |
           set -euo pipefail
           if git -C checkpoint ls-remote --exit-code --heads origin "$DEST_BRANCH"; then exit 1; fi
