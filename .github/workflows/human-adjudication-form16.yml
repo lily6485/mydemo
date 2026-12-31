@@ -31,7 +31,7 @@ jobs:
           out_dir.mkdir(parents=True, exist_ok=True)
 
           with queue.open("r", encoding="utf-8-sig", newline="") as f:
-              reader = csv.DictReader(f, delimiter="\\t")
+              reader = csv.DictReader(f, delimiter="\t")
               rows = list(reader)
               fields = list(reader.fieldnames or [])
           if len(rows) != 19 or not fields:
@@ -53,7 +53,7 @@ jobs:
 
           form = out_dir / "HUMAN_ADJUDICATION_FORM16.tsv"
           with form.open("w", encoding="utf-8", newline="") as f:
-              writer = csv.DictWriter(f, fieldnames=fields, delimiter="\\t", lineterminator="\\n")
+              writer = csv.DictWriter(f, fieldnames=fields, delimiter="\t", lineterminator="\n")
               writer.writeheader()
               for row in rows:
                   for key in additions:
@@ -81,7 +81,7 @@ jobs:
               "",
               "This form does not adjudicate any participant, channel, or interval and does not authorize AMICA or confirmatory analysis."
           ]
-          (out_dir / "HUMAN_ADJUDICATION_PROTOCOL16.md").write_text("\\n".join(protocol_lines) + "\\n", encoding="utf-8")
+          (out_dir / "HUMAN_ADJUDICATION_PROTOCOL16.md").write_text("\n".join(protocol_lines) + "\n", encoding="utf-8")
           print(f"FORM_ROWS={len(rows)}")
           print(f"FORM_COLUMNS={len(fields)}")
           print("HUMAN_DECISIONS_REMAIN_PENDING=true")
