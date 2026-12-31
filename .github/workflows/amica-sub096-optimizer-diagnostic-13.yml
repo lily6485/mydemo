@@ -298,7 +298,7 @@ jobs:
         run: |
           set -euo pipefail
           if git -C checkpoint ls-remote --exit-code --heads origin "$DEST_BRANCH"; then exit 1; fi
-          git -C checkpoint reset --hard "$SOURCE_CHECKPOINT_COMMIT"
+          git -C checkpoint checkout "$SOURCE_CHECKPOINT_COMMIT"
           git -C checkpoint clean -fd
           git -C checkpoint checkout -b "$DEST_BRANCH"
           rm -rf checkpoint/amica_checkpoint
@@ -374,7 +374,7 @@ jobs:
         run: |
           set -euo pipefail
           if git -C checkpoint ls-remote --exit-code --heads origin "$DEST_BRANCH"; then exit 1; fi
-          git -C checkpoint reset --hard "$SOURCE_CHECKPOINT_COMMIT"
+          git -C checkpoint checkout "$SOURCE_CHECKPOINT_COMMIT"
           git -C checkpoint clean -fd
           git -C checkpoint checkout -b "$DEST_BRANCH"
           rm -rf checkpoint/amica_checkpoint
@@ -450,7 +450,7 @@ jobs:
         run: |
           set -euo pipefail
           if git -C checkpoint ls-remote --exit-code --heads origin "$DEST_BRANCH"; then exit 1; fi
-          git -C checkpoint reset --hard "$SOURCE_CHECKPOINT_COMMIT"
+          git -C checkpoint checkout "$SOURCE_CHECKPOINT_COMMIT"
           git -C checkpoint clean -fd
           git -C checkpoint checkout -b "$DEST_BRANCH"
           rm -rf checkpoint/amica_checkpoint
