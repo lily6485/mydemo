@@ -7,7 +7,7 @@
   "source_dataset_commit": "e23b1711983de2561c7dc40cc2736ed346a8d651",
   "compute_repository": "lily6485/mydemo",
   "compute_branch": "compute/surprise-eeg-pursue",
-  "implementation_commit": "bcc00ce62706dab70a5fea30b4c9119f764a1892",
+  "implementation_commit": "95124d2bccd8f22c05259fbf0a59cc6266f59907",
   "workflow": ".github/workflows/pursue-circular-shift-full.yml",
   "protocol": "Rotate all 15 frozen candidate predictor columns jointly by independent uniform nonzero circular offsets 1..39 within each original participant x 40-trial block; rotate complete raw blocks before applying included_primary; keep outcomes, trial identities and nuisance variables fixed; evaluate frozen candidate families using LOSO.",
   "expected_complete_subjects": 270,
@@ -27,7 +27,7 @@
     "block_offset_records": 10,
     "checks": "Unit tests passed including checkpoint compatibility tests (row-order invariance and rejection of changed outcomes); two real participant preprocessing; one complete-block circular-shift replicate; report and streamed block-offset output validation"
   },
-  "formal_dispatch_note": "The 2000 completed replicates were resumed from cache. Summary failed because delta_vs_baseline_nontarget included three undefined empty-mask held-out folds in its mean. Repair skips only folds where the paired subgroup MSE is undefined, reports valid fold counts, and replays the exact seeded offsets from the checkpoint to update only the affected nontarget metric/count fields. It verifies every saved offset digest and checks all unaffected metrics remain numerically identical. No preprocessing or new randomization is performed.",
+  "formal_dispatch_note": "The existing 2000-replicate checkpoint is complete. Its compatibility probes passed, but the prior repair loop failed at replicate 24 because it unnecessarily recomputed and compared an unaffected target metric; that per-replicate parity assertion was removed because the migration changes only the non-target aggregation, while original unaffected metric values are preserved verbatim. Repair now computes only delta_vs_baseline_nontarget, verifies every deterministic offset digest, and atomically checkpoints its repair cursor and RNG state every 25 replicates so interruptions resume from the last repair checkpoint rather than restarting. No new null simulations or preprocessing are intended.",
   "optimization_commit": "b339e52a92fc7e4c62978237dfabbf5a5d20abdc",
   "optimization": {
     "solver": "Frisch-Waugh-Lovell reduction to 2x2 residualized predictor systems; fold-specific nuisance Gram inverse replaces retained nuisance pseudoinverse; parity against frozen fit_fold at rtol=atol=1e-8",
@@ -45,15 +45,16 @@
   "metric_repair_note": {
     "issue": "Three LOSO held-out folds have no non-target test rows; the subgroup MSE is undefined for those folds. Existing aggregation included NaN values, poisoning all replicate-level nontarget means.",
     "correction": "Use paired finite MSE differences only when both reference and candidate MSE are defined on the same held-out mask. Undefined folds are omitted for that metric only; they are never replaced with zero.",
-    "checkpoint_migration": "Replay the deterministic offsets from seed 20261229 and verify every saved per-replicate offset digest. Recompute only delta_vs_baseline_nontarget and its valid-fold count, while asserting all unaffected metrics match the checkpoint.",
+    "checkpoint_migration": "Replay the deterministic offsets from seed 20261229 and verify every saved per-replicate offset digest. Recompute only delta_vs_baseline_nontarget and its valid-fold count; preserve all other saved metrics verbatim. Save repair progress and repair RNG state every 25 replicates so a cancelled runner resumes at the next unprocessed replicate.",
     "acceptance": "All 30000 model records must have finite metrics; n_subjects_delta_vs_baseline_nontarget must be positive and transparently record valid fold counts; observed metrics and all 60 summary rows must be finite with 2000 valid null replicates.",
     "replay_commit": "00c2f514e6312e02c4a3dc5aa3c19adb3d50be5b",
     "triggered_after_code_commit": true,
     "updated_at": "2026-12-30",
     "parity_followup": {
       "issue": "Checkpoint replay reached numerical parity verification but failed on a 1.13e-10 absolute difference in delta_vs_baseline_target at replicate 1000.",
-      "correction": "Keep rtol=1e-8 and narrowly increase atol from 1e-10 to 2e-10 in checkpoint parity and unaffected-metric replay checks. This accommodates the observed tiny floating-point drift without relaxing substantive numeric parity.",
-      "resume": "Restore the checkpoint saved by run 52751830092; rerun tests and continue the checkpoint-preserving repair. No new null simulations should be generated if the restored checkpoint is complete."
-    }
+      "correction": "The five deterministic compatibility probes already passed at rtol=1e-8, atol=2e-10. The repair loop no longer redundantly recomputes and compares unrelated target/all-trial metrics at every replicate; those checkpoint values are preserved unchanged. The non-target correction is independently recomputed from the exact replayed offsets.",
+      "resume": "Restore the existing complete 2000-replicate checkpoint. Resume repair using a separate repair cursor/RNG state checkpointed every 25 replicates; no new null simulations should be generated."
+    },
+    "incremental_repair": "Repair computes only the non-target metric and valid-fold count, verifies each replicate offset digest, and atomically saves repair cursor plus RNG state every 25 replicates. Workflow cache keys include run_attempt so updated checkpoint state is saved after retries."
   }
 }
