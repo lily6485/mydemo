@@ -375,7 +375,7 @@ jobs:
           replay = (stage / "amica_run.log").read_text(errors="replace")
           old_log = historical.read_text(errors="replace")
           assert "DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration" in replay
-          assert "DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration 1358" in replay
+          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\s+1358\b", replay), "1358 diagnostic capture marker missing from replay log"
           summary = json.loads((stage / "amica_stage_summary.json").read_text())
           state_text = (stage / "checkpoint_state.txt").read_text()
           state = {line.split()[0]: line.split()[1] for line in state_text.splitlines()}
