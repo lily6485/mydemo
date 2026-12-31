@@ -83,7 +83,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/pursue_circular_shift/
-          key: pursue-circular-shift-${{ github.run_id }}
+          key: pursue-circular-shift-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             pursue-circular-shift-
       - name: Run exactly 2000 complete-cohort circular-shift LOSO replicates
