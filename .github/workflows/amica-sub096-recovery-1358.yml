@@ -48,7 +48,7 @@ jobs:
           ref: results/amica-sub-096-run-51966830582
           path: checkpoint
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
-          persist-credentials: false
+          persist-credentials: true
       - name: Check out historical Stage-4 log read-only
         uses: actions/checkout@v4
         with:
