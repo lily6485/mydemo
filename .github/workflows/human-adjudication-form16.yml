@@ -1,10 +1,7 @@
 name: Build private human adjudication packet 16
-
 on: push
-
 permissions:
   contents: read
-
 jobs:
   build-and-persist-form16:
     runs-on: ubuntu-22.04
@@ -34,7 +31,7 @@ jobs:
           out_dir.mkdir(parents=True, exist_ok=True)
 
           with queue.open("r", encoding="utf-8-sig", newline="") as f:
-              reader = csv.DictReader(f, delimiter="\t")
+              reader = csv.DictReader(f, delimiter="\\t")
               rows = list(reader)
               fields = list(reader.fieldnames or [])
           if len(rows) != 19 or not fields:
@@ -56,34 +53,35 @@ jobs:
 
           form = out_dir / "HUMAN_ADJUDICATION_FORM16.tsv"
           with form.open("w", encoding="utf-8", newline="") as f:
-              writer = csv.DictWriter(f, fieldnames=fields, delimiter="\t", lineterminator="\n")
+              writer = csv.DictWriter(f, fieldnames=fields, delimiter="\\t", lineterminator="\\n")
               writer.writeheader()
               for row in rows:
                   for key in additions:
                       row.setdefault(key, "")
                   writer.writerow(row)
 
-          protocol = out_dir / "HUMAN_ADJUDICATION_PROTOCOL16.md"
-          protocol.write_text("""# Human waveform adjudication protocol 16
-
-This is a blank private review record. It contains no AI-generated decisions.
-
-## Decision vocabulary
-- `retain`: evidence does not justify a bad-channel or bad-segment annotation.
-- `mark_bad_segment`: annotate a bounded interval while retaining the channel otherwise.
-- `mark_bad_channel`: documented evidence supports channel-level exclusion.
-- `needs_escalation`: evidence is incomplete, conflicting, or requires independent review.
-
-Do not decide from a voltage threshold alone or from a normalized plot alone. Normalized plots support morphology inspection; they do not permit cross-channel amplitude comparison.
-
-## Required evidence
-Inspect raw samples and event markers; check channel metadata and acquisition/device notes; inspect beginning, middle, and end context; record exact interval boundaries where relevant; cite the evidence file or acquisition record; and provide a concise rationale. Use UTC timestamps. Leave unknown fields blank rather than guessing.
-
-## Independent review
-A second reviewer and disagreement-resolution note are required for escalated or disputed cases. Do not mark a row complete until required evidence and rationale are recorded.
-
-This form does not adjudicate any participant, channel, or interval and does not authorize AMICA or confirmatory analysis.
-""", encoding="utf-8")
+          protocol_lines = [
+              "# Human waveform adjudication protocol 16",
+              "",
+              "This is a blank private review record. It contains no AI-generated decisions.",
+              "",
+              "## Decision vocabulary",
+              "- `retain`: evidence does not justify a bad-channel or bad-segment annotation.",
+              "- `mark_bad_segment`: annotate a bounded interval while retaining the channel otherwise.",
+              "- `mark_bad_channel`: documented evidence supports channel-level exclusion.",
+              "- `needs_escalation`: evidence is incomplete, conflicting, or requires independent review.",
+              "",
+              "Do not decide from a voltage threshold alone or from a normalized plot alone. Normalized plots support morphology inspection; they do not permit cross-channel amplitude comparison.",
+              "",
+              "## Required evidence",
+              "Inspect raw samples and event markers; check channel metadata and acquisition/device notes; inspect beginning, middle, and end context; record exact interval boundaries where relevant; cite the evidence file or acquisition record; and provide a concise rationale. Use UTC timestamps. Leave unknown fields blank rather than guessing.",
+              "",
+              "## Independent review",
+              "A second reviewer and disagreement-resolution note are required for escalated or disputed cases. Do not mark a row complete until required evidence and rationale are recorded.",
+              "",
+              "This form does not adjudicate any participant, channel, or interval and does not authorize AMICA or confirmatory analysis."
+          ]
+          (out_dir / "HUMAN_ADJUDICATION_PROTOCOL16.md").write_text("\\n".join(protocol_lines) + "\\n", encoding="utf-8")
           print(f"FORM_ROWS={len(rows)}")
           print(f"FORM_COLUMNS={len(fields)}")
           print("HUMAN_DECISIONS_REMAIN_PENDING=true")
