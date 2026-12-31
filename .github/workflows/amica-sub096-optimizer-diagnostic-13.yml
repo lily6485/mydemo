@@ -17,7 +17,7 @@ jobs:
     env:
       DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
       DATASET_ROOT: /tmp/ds003838-sub096
-      PREP_DIR: /tmp/sub096-diagnostic-prep
+      PREP_DIR: /tmp/sub096-recovery-prep
       WORK_DIR: /tmp/sub096-diagnostic-work
       STAGE_DIR: /tmp/sub096-diagnostic-output
       REPORT_DIR: report/sub096-optimizer-diagnostic-13
