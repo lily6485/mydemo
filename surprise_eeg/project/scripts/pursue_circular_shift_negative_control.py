@@ -92,6 +92,8 @@ def evaluate_candidates(
     avoiding a 5–9x repeated fold loop for every replicate.
     """
     eligible = data[parse_bool_series(data["included_primary"])].copy()
+    if family == "physical_category":
+        eligible = eligible[eligible["physical_category_index"].notna()].copy()
     eligible = eligible.replace([np.inf, -np.inf], np.nan)
     eligible = eligible.dropna(subset=["y", baseline] + candidates).reset_index(drop=True)
     subjects = sorted(eligible.subject.astype(str).unique())
