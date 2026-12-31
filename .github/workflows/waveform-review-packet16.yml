@@ -106,6 +106,24 @@ jobs:
           test -f reports/raw_waveform_review/priority_packet16/review_index.tsv
           echo "Private waveform review packet generated."
 
+      - name: Export sample-level adjudication evidence and BIDS metadata
+        working-directory: cogsci16
+        run: |
+          set -euo pipefail
+          if ! python scripts/build_adjudication_evidence16.py \
+            --queue-tsv reports/raw_waveform_review/PRIORITY_REVIEW_QUEUE.tsv \
+            --dataset-root ../frozen_source \
+            --output-dir reports/raw_waveform_review/priority_packet16 \
+            --source-commit 2b2929557878cbd1278c7ef5281f6f875b74152a \
+            --radius-seconds 0.1 >/tmp/adjudication-evidence16.log 2>&1; then
+            echo "Sample-level adjudication evidence export failed."
+            exit 7
+          fi
+          test "$(find reports/raw_waveform_review/priority_packet16 -maxdepth 1 -name 'priority-[0-9][0-9]-samples16.tsv' | wc -l)" -eq 19
+          test "$(find reports/raw_waveform_review/priority_packet16 -maxdepth 1 -name 'priority-[0-9][0-9]-annotations16.tsv' | wc -l)" -eq 19
+          test -f reports/raw_waveform_review/priority_packet16/ADJUDICATION_EVIDENCE_INDEX16.tsv
+          echo "Sample-level evidence and BIDS channel metadata exported."
+
       - name: Persist review packet only to private CogSci-16
         working-directory: cogsci16
         env:
