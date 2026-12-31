@@ -86,7 +86,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --quiet --disable-pip-version-check -e .
-          python -m pip install --quiet --disable-pip-version-check "mne>=1.8,<2" "eeglabio>=0.0.2,<1" "pymatreader>=1.1,<2" matplotlib psutil
+          python -m pip install --quiet --disable-pip-version-check "mne>=1.8,<2" "eeglabio>=0.0.2,<1" "pymatreader>=1.1,<2" matplotlib psutil h5py
 
       - name: Render all-channel review figures without public artifacts
         working-directory: cogsci16
