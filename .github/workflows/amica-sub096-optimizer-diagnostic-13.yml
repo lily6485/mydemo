@@ -246,9 +246,9 @@ jobs:
           old_log = Path("archive/results/preprocessing/amica-full-recording/sub-096/run-52527447391/amica_run.log").read_text(errors="replace")
           replay = (stage / "amica_run.log").read_text(errors="replace")
           assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\s+1362\b", replay)
-          assert "do_newton =            1" in replay or re.search(r"do_newton\s*=\s*1", replay)
+          assert re.search(r"do_newton\s*=\s*1", replay)
           assert re.search(r"update_A\s*=\s*1", replay)
-          pattern = re.compile(r"^\s*iter\s+(\\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
+          pattern = re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           def records(text):
               out = {}
               for line in text.splitlines():
@@ -358,7 +358,7 @@ jobs:
                   "records":{},"parameter_arrays":arrays,"convergence_criteria_met":False,
                   "fit_usable_for_component_review":False,"not_for_connectivity":True,
                   "checkpoint_resume_eligible":False}
-          pattern=re.compile(r"^\s*iter\s+(\\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
+          pattern=re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           for line in log.splitlines():
               m=pattern.match(line)
               if m and 1358<int(m.group(1))<=1362:
@@ -434,7 +434,7 @@ jobs:
                   "records":{},"parameter_arrays":arrays,"convergence_criteria_met":False,
                   "fit_usable_for_component_review":False,"not_for_connectivity":True,
                   "checkpoint_resume_eligible":False}
-          pattern=re.compile(r"^\s*iter\s+(\\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
+          pattern=re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           for line in log.splitlines():
               m=pattern.match(line)
               if m and 1358<int(m.group(1))<=1362:
