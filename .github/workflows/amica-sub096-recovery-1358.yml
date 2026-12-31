@@ -175,50 +175,62 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           from pathlib import Path
+          import re
           helper = Path("checkpoint-tooling/scripts/patch_amica_checkpoint_support.py")
           source = helper.read_text()
           if "import os\n" not in source:
               source = source.replace("import argparse\n", "import argparse\nimport os\n", 1)
-          anchor = '''    source_path.write_text(
-              replace_once(source, anchor, addition, "final pre-optimizer RNG restore boundary"),
-              encoding="utf-8",
-          )
-          '''
-          replacement = anchor + '''
-              capture = os.environ.get("AMICA_CAPTURE_ITERATION")
-              if capture:
-                  capture_iter = int(capture)
-                  if capture_iter < 1:
-                      raise ValueError("AMICA_CAPTURE_ITERATION must be positive")
-                  source = source_path.read_text(encoding="utf-8")
-                  capture_anchor = "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\n"
-                  capture_code = (
-                      f"   if (myrank == 0 .and. iter == {capture_iter}) then\n"
-                      "      leave = .true.\n"
-                      "      print *, 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\n"
-                      "      call flush(6)\n"
-                      "   end if\n"
-                  ) + capture_anchor
-                  source = replace_once(source, capture_anchor, capture_code,
-                                         "diagnostic capture after likelihood and before parameter update")
-                  source_path.write_text(source, encoding="utf-8")
-          '''
-          if source.count(anchor) != 1:
-              raise SystemExit("Could not locate exact RNG-boundary patch insertion point")
-          helper.write_text(source.replace(anchor, replacement, 1))
+          function = '''def patch_rng_restore_at_optimizer_boundary(source_dir: Path) -> None:
+    """Restore RNG at the optimizer boundary and optionally stop after one evaluated LL."""
+    source_path = source_dir / "amica17.f90"
+    source = source_path.read_text(encoding="utf-8")
+    if source.count("call restore_checkpoint_rng") != 1:
+        raise ValueError("Source is already runtime-patched or lacks the original RNG restore call")
+    anchor = """!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+if (segment_end_iter <= 0) segment_end_iter = max_iter
+"""
+    addition = """if (resume_iter > 0) then
+   if (myrank == 0) call restore_checkpoint_rng
+   call MPI_BARRIER(MPI_COMM_WORLD, ierr)
+end if
+
+""" + anchor
+    source = replace_once(source, anchor, addition, "final pre-optimizer RNG restore boundary")
+    capture = os.environ.get("AMICA_CAPTURE_ITERATION")
+    if capture:
+        capture_iter = int(capture)
+        if capture_iter < 1:
+            raise ValueError("AMICA_CAPTURE_ITERATION must be positive")
+        capture_anchor = "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\\n"
+        capture_code = (
+            f"   if (myrank == 0 .and. iter == {capture_iter}) then\\n"
+            "      leave = .true.\\n"
+            "      print *, 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\\n"
+            "      call flush(6)\\n"
+            "   end if\\n"
+        ) + capture_anchor
+        source = replace_once(source, capture_anchor, capture_code,
+                              "diagnostic capture after likelihood and before parameter update")
+    source_path.write_text(source, encoding="utf-8")
+
+
+'''
+          pat = re.compile(r"def patch_rng_restore_at_optimizer_boundary\(source_dir: Path\) -> None:.*?(?=\ndef patch_source\()", re.S)
+          source, n = pat.subn(function, source)
+          if n != 1:
+              raise SystemExit("Expected one RNG-boundary helper function")
+          helper.write_text(source)
           runner = Path("checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py")
           code = runner.read_text()
-          old = '''        elif previous_summary.get("optimizer_binary_sha256") != build_info["binary_sha256"]:
-              raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
-          '''
-          new = '''        elif previous_summary.get("optimizer_binary_sha256") != build_info["binary_sha256"]:
-              if os.environ.get("AMICA_CAPTURE_ITERATION") != "1358":
-                  raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
-              print("DIAGNOSTIC_CAPTURE_BINARY_DIFF_ALLOWED=stop-control-only", flush=True)
-          '''
-          if code.count(old) != 1:
-              raise SystemExit("Could not locate exact binary-fingerprint guard for diagnostic-only exception")
-          runner.write_text(code.replace(old, new, 1))
+          pat = re.compile(r'(?m)^        elif previous_summary\.get\("optimizer_binary_sha256"\) != build_info\["binary_sha256"\]:\n            raise ValueError\("Exact checkpoint binary SHA-256 differs from this public build"\)$')
+          replacement = '''        elif previous_summary.get("optimizer_binary_sha256") != build_info["binary_sha256"]:
+            if os.environ.get("AMICA_CAPTURE_ITERATION") != "1358":
+                raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
+            print("DIAGNOSTIC_CAPTURE_BINARY_DIFF_ALLOWED=stop-control-only", flush=True)'''
+          code, n = pat.subn(lambda _: replacement, code)
+          if n != 1:
+              raise SystemExit("Expected one exact binary-fingerprint guard")
+          runner.write_text(code)
           print("DIAGNOSTIC_STOP_PATCH_PREPARED=true")
           print("ESTIMATOR_EQUATIONS_OR_PARAMETER_UPDATES_CHANGED=false")
           PY
