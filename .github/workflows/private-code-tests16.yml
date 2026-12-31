@@ -61,6 +61,69 @@ jobs:
             exit "$code"
           fi
 
+      - name: Prepare private human waveform adjudication form from authoritative queue
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import csv
+          from pathlib import Path
+
+          queue = Path("private-source/reports/raw_waveform_review/PRIORITY_REVIEW_QUEUE.tsv")
+          out_dir = Path("private-source/reports/raw_waveform_review/priority_packet16")
+          out_dir.mkdir(parents=True, exist_ok=True)
+          with queue.open("r", encoding="utf-8-sig", newline="") as f:
+              reader = csv.DictReader(f, delimiter="\\t")
+              rows = list(reader)
+              fields = list(reader.fieldnames or [])
+          if len(rows) != 19 or not fields:
+              raise SystemExit("Priority review queue failed expected row-count/schema validation.")
+
+          additions = [
+              "reviewer_decision", "reviewer_id", "reviewed_at_utc",
+              "raw_samples_checked", "event_markers_checked",
+              "channel_metadata_checked", "acquisition_notes_checked",
+              "beginning_middle_end_context_checked", "boundary_start_s",
+              "boundary_end_s", "evidence_file_or_record", "rationale",
+              "second_reviewer_id", "disagreement_resolution"
+          ]
+          for key in additions:
+              if key not in fields:
+                  fields.append(key)
+          form = out_dir / "HUMAN_ADJUDICATION_FORM16.tsv"
+          with form.open("w", encoding="utf-8", newline="") as f:
+              writer = csv.DictWriter(f, fieldnames=fields, delimiter="\\t", lineterminator="\\n")
+              writer.writeheader()
+              for row in rows:
+                  for key in additions:
+                      row.setdefault(key, "")
+                  writer.writerow(row)
+
+          protocol = out_dir / "HUMAN_ADJUDICATION_PROTOCOL16.md"
+          protocol.write_text("""# Human waveform adjudication protocol 16
+
+This is a blank private review record. It contains no AI-generated decisions.
+
+## Decision vocabulary
+- `retain`: evidence does not justify a bad-channel or bad-segment annotation.
+- `mark_bad_segment`: annotate a bounded interval while retaining the channel otherwise.
+- `mark_bad_channel`: documented evidence supports channel-level exclusion.
+- `needs_escalation`: evidence is incomplete, conflicting, or requires independent review.
+
+Do not decide from a voltage threshold alone or from a normalized plot alone. Normalized plots support morphology inspection; they do not permit cross-channel amplitude comparison.
+
+## Required evidence
+Inspect raw samples and event markers; check channel metadata and acquisition/device notes; inspect beginning, middle, and end context; record exact interval boundaries where relevant; cite the evidence file or acquisition record; and provide a concise rationale. Use UTC timestamps. Leave unknown fields blank rather than guessing.
+
+## Independent review
+A second reviewer and disagreement-resolution note are required for escalated or disputed cases. Do not mark a row complete until required evidence and rationale are recorded.
+
+This form does not adjudicate any participant, channel, or interval and does not authorize AMICA or confirmatory analysis.
+""", encoding="utf-8")
+          print("Private human adjudication form generated and schema-checked for 19 queue rows.")
+          PY
+
       - name: Persist test report and full log to private repository
         if: always()
         shell: bash
@@ -88,7 +151,7 @@ jobs:
           } > private-source/reports/code_validation16/README.md
           git -C private-source config user.name "github-actions[bot]"
           git -C private-source config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C private-source add -f reports/code_validation16/README.md reports/code_validation16/pytest.log
+          git -C private-source add -f reports/code_validation16/README.md reports/code_validation16/pytest.log reports/raw_waveform_review/priority_packet16/HUMAN_ADJUDICATION_FORM16.tsv reports/raw_waveform_review/priority_packet16/HUMAN_ADJUDICATION_PROTOCOL16.md
           if git -C private-source diff --cached --quiet; then
             echo "Private report unchanged; no commit needed."
           else
