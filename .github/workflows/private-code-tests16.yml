@@ -109,3 +109,5 @@ jobs:
 # Revalidate waveform renderer normalization helper and full private test suite 16.
 
 # Re-run after bounded event-context export and tests correction 16.
+
+# Test event-window padding and overlap semantics for evidence packet 16.
