@@ -218,7 +218,7 @@ jobs:
           
           ''')
           pat = re.compile(r"def patch_rng_restore_at_optimizer_boundary\(source_dir: Path\) -> None:.*?(?=\ndef patch_source\()", re.S)
-          source, n = pat.subn(function, source)
+          source, n = pat.subn(lambda _: function, source)
           if n != 1:
               raise SystemExit("Expected one RNG-boundary helper function")
           helper.write_text(source)
