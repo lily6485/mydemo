@@ -83,7 +83,10 @@ Do not implement rollback by merely reducing the learning rate after a decrease:
 ## Current status
 
 - Protocol branch created: `experiments/amica-sub096-optimizer-diagnostic-13`.
-- This document is a research plan only.
-- A diagnostic patcher has been added; it is execution plumbing only and has not been run against the optimizer yet.
-- No new optimizer run has been launched.
+- The diagnostic patcher is committed at `experiments/amica-sub096-optimizer-diagnostic-13/prepare_optimizer_diagnostic_13.py`.
+- A manual-only GitHub Actions workflow is committed on `main`: `.github/workflows/amica-sub096-optimizer-diagnostic-13.yml`.
+- The workflow performs baseline first, validates historical 1359–1362 equivalence, then runs Newton-off and A-update-off from separate copies of the same immutable checkpoint.
+- The workflow includes a necessary pending-update replay: the iteration-1358 recovery checkpoint is pre-`update_params`; the runner recomputes deterministic sufficient statistics and applies that pending update once before entering iteration 1359.
+- Workflow registration is active, but no diagnostic optimizer run has been dispatched or started yet.
+- No source checkpoint, Stage-5 checkpoint, or recovery checkpoint has been modified.
 - No source checkpoint, Stage-5 checkpoint, or recovery checkpoint has been modified.
