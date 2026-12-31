@@ -103,7 +103,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf 'RUNNER_IMAGE_OS=%s\\nRUNNER_IMAGE_VERSION=%s\\n' "${ImageOS:-unset}" "${ImageVersion:-unset}"
+          printf 'RUNNER_IMAGE_OS=%s\nRUNNER_IMAGE_VERSION=%s\n' "${ImageOS:-unset}" "${ImageVersion:-unset}"
           test "${ImageOS:-}" = "ubuntu26"
           case "${ImageVersion:-}" in
             20261214.36|20261214.36.1|20261220.41.1) ;;
@@ -111,7 +111,7 @@ jobs:
           esac
           mpifort --version | head -n 1
           for package in gfortran libopenblas0-pthread libopenmpi40 binutils-x86-64-linux-gnu; do
-            dpkg-query -W -f='${Package}=${Version}\\n' "$package"
+            dpkg-query -W -f='${Package}=${Version}\n' "$package"
           done
           command -v nm
           command -v objdump
@@ -182,10 +182,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python prep-source/scripts/prepare_fullrecording_amica_input.py \\
-            --set-file "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_eeg.set" \\
-            --sidecar-json "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_eeg.json" \\
-            --channels-tsv "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_channels.tsv" \\
+          python prep-source/scripts/prepare_fullrecording_amica_input.py \
+            --set-file "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_eeg.set" \
+            --sidecar-json "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_eeg.json" \
+            --channels-tsv "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_channels.tsv" \
             --output-dir "$PREP_DIR" --dataset-root "$DATASET_ROOT" --dataset-commit "$DATASET_COMMIT"
           python - <<'PY'
           import hashlib, json
@@ -225,13 +225,13 @@ jobs:
           set -euo pipefail
           mkdir -p "$WORK_DIR/baseline-previous"
           cp -a "$WORK_DIR/seed/." "$WORK_DIR/baseline-previous/"
-          python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py \\
-            --upstream-source-dir upstream-amica \\
-            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \\
-            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \\
-            --output-dir "$STAGE_DIR/baseline" \\
-            --indir "$WORK_DIR/baseline-previous" \\
-            --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \\
+          python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py \
+            --upstream-source-dir upstream-amica \
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --output-dir "$STAGE_DIR/baseline" \
+            --indir "$WORK_DIR/baseline-previous" \
+            --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \
             | tee "$REPORT_DIR/baseline-runner_stdout.json"
       - name: Validate baseline against historical iterations 1359-1362
         shell: bash
@@ -245,10 +245,10 @@ jobs:
           stage = Path("/tmp/sub096-diagnostic-output/baseline")
           old_log = Path("archive/results/preprocessing/amica-full-recording/sub-096/run-52527447391/amica_run.log").read_text(errors="replace")
           replay = (stage / "amica_run.log").read_text(errors="replace")
-          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\\s+1362\\b", replay)
-          assert re.search(r"do_newton\\s*=\\s*1", replay)
-          assert re.search(r"update_A\\s*=\\s*1", replay)
-          pattern = re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)")
+          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\s+1362\b", replay)
+          assert re.search(r"do_newton\s*=\s*1", replay)
+          assert re.search(r"update_A\s*=\s*1", replay)
+          pattern = re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           def records(text):
               out = {}
               for line in text.splitlines():
@@ -286,8 +286,8 @@ jobs:
               "fit_usable_for_component_review":False,"not_for_connectivity":True,
               "checkpoint_resume_eligible":False
           }
-          Path("/tmp/sub096-diagnostic-report-baseline.json").write_text(json.dumps(report,indent=2)+"\\n")
-          Path("report/sub096-optimizer-diagnostic-13/baseline/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\\n")
+          Path("/tmp/sub096-diagnostic-report-baseline.json").write_text(json.dumps(report,indent=2)+"\n")
+          Path("report/sub096-optimizer-diagnostic-13/baseline/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\n")
           print("BASELINE_HISTORICAL_REPLAY_1359_1362=PASS")
           PY
       - name: Publish isolated baseline diagnostic checkpoint
@@ -321,13 +321,13 @@ jobs:
           set -euo pipefail
           mkdir -p "$WORK_DIR/newton-off-previous"
           cp -a "$WORK_DIR/seed/." "$WORK_DIR/newton-off-previous/"
-          python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py \\
-            --upstream-source-dir upstream-amica \\
-            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \\
-            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \\
-            --output-dir "$STAGE_DIR/newton-off" \\
-            --indir "$WORK_DIR/newton-off-previous" \\
-            --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \\
+          python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py \
+            --upstream-source-dir upstream-amica \
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --output-dir "$STAGE_DIR/newton-off" \
+            --indir "$WORK_DIR/newton-off-previous" \
+            --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \
             | tee "$REPORT_DIR/newton-off-runner_stdout.json"
       - name: Validate Newton-off arm and record parameter deltas
         shell: bash
@@ -340,9 +340,9 @@ jobs:
           import numpy as np
           stage=Path("/tmp/sub096-diagnostic-output/newton-off")
           log=(stage/"amica_run.log").read_text(errors="replace")
-          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\\s+1362\\b",log)
-          assert re.search(r"do_newton\\s*=\\s*0",log)
-          assert re.search(r"update_A\\s*=\\s*1",log)
+          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\s+1362\b",log)
+          assert re.search(r"do_newton\s*=\s*0",log)
+          assert re.search(r"update_A\s*=\s*1",log)
           summary=json.loads((stage/"amica_stage_summary.json").read_text())
           assert summary["optimizer_iteration_start"]==1358 and summary["optimizer_iteration_end"]==1362
           assert summary["convergence_criteria_met"] is False
@@ -358,13 +358,13 @@ jobs:
                   "records":{},"parameter_arrays":arrays,"convergence_criteria_met":False,
                   "fit_usable_for_component_review":False,"not_for_connectivity":True,
                   "checkpoint_resume_eligible":False}
-          pattern=re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)")
+          pattern=re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           for line in log.splitlines():
               m=pattern.match(line)
               if m and 1358<=int(m.group(1))<=1362:
                   report["records"][m.group(1)]={"lrate":float(m.group(2)),"LL":float(m.group(3)),"nd":float(m.group(4))}
           assert set(report["records"]) == {str(i) for i in range(1358,1363)}
-          Path("report/sub096-optimizer-diagnostic-13/newton-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\\n")
+          Path("report/sub096-optimizer-diagnostic-13/newton-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\n")
           print("NEWTON_OFF_ARM_VALIDATED=true")
           PY
       - name: Publish isolated Newton-off diagnostic checkpoint
@@ -398,13 +398,13 @@ jobs:
           set -euo pipefail
           mkdir -p "$WORK_DIR/A-off-previous"
           cp -a "$WORK_DIR/seed/." "$WORK_DIR/A-off-previous/"
-          python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py \\
-            --upstream-source-dir upstream-amica \\
-            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \\
-            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \\
-            --output-dir "$STAGE_DIR/A-off" \\
-            --indir "$WORK_DIR/A-off-previous" \\
-            --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \\
+          python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py \
+            --upstream-source-dir upstream-amica \
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --output-dir "$STAGE_DIR/A-off" \
+            --indir "$WORK_DIR/A-off-previous" \
+            --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \
             | tee "$REPORT_DIR/A-off-runner_stdout.json"
       - name: Validate A-update-off arm and record parameter deltas
         shell: bash
@@ -417,9 +417,9 @@ jobs:
           import numpy as np
           stage=Path("/tmp/sub096-diagnostic-output/A-off")
           log=(stage/"amica_run.log").read_text(errors="replace")
-          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\\s+1362\\b",log)
-          assert re.search(r"do_newton\\s*=\\s*1",log)
-          assert re.search(r"update_A\\s*=\\s*0",log)
+          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\s+1362\b",log)
+          assert re.search(r"do_newton\s*=\s*1",log)
+          assert re.search(r"update_A\s*=\s*0",log)
           summary=json.loads((stage/"amica_stage_summary.json").read_text())
           assert summary["optimizer_iteration_start"]==1358 and summary["optimizer_iteration_end"]==1362
           assert summary["convergence_criteria_met"] is False
@@ -435,13 +435,13 @@ jobs:
                   "records":{},"parameter_arrays":arrays,"convergence_criteria_met":False,
                   "fit_usable_for_component_review":False,"not_for_connectivity":True,
                   "checkpoint_resume_eligible":False}
-          pattern=re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)")
+          pattern=re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           for line in log.splitlines():
               m=pattern.match(line)
               if m and 1358<=int(m.group(1))<=1362:
                   report["records"][m.group(1)]={"lrate":float(m.group(2)),"LL":float(m.group(3)),"nd":float(m.group(4))}
           assert set(report["records"]) == {str(i) for i in range(1358,1363)}
-          Path("report/sub096-optimizer-diagnostic-13/A-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\\n")
+          Path("report/sub096-optimizer-diagnostic-13/A-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\n")
           print("A_UPDATE_OFF_ARM_VALIDATED=true")
           PY
       - name: Publish isolated A-update-off diagnostic checkpoint
