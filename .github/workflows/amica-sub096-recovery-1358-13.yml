@@ -2,6 +2,9 @@ name: AMICA sub-096 recovery replay to iteration 1358 13
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'trigger-amica-13.txt'
 
 permissions:
   contents: read
