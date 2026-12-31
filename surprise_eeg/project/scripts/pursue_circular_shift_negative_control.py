@@ -148,7 +148,7 @@ def evaluate_candidates(
 
 
 def load_analysis_table(results_dir: Path) -> pd.DataFrame:
-    raw = pd.read_csv(results_dir / "pursue_trial_level_eeg.tsv.gz", sep="\\t")
+    raw = pd.read_csv(results_dir / "pursue_trial_level_eeg.tsv.gz", sep=chr(9))
     required = [
         "subject", "target_status", "physical_category_index",
         "candidate_block_index_from_digit1_runs", "candidate_task_trial_index",
