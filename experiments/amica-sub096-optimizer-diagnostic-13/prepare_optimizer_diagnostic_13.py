@@ -9,10 +9,9 @@ from __future__ import annotations
 
 import os
 import py_compile
-import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(os.environ.get("GITHUB_WORKSPACE", Path(__file__).resolve().parents[2]))
 HELPER = ROOT / "checkpoint-tooling" / "scripts" / "patch_amica_checkpoint_support.py"
 RUNNER = ROOT / "checkpoint-tooling" / "scripts" / "run_amica_optimizer_checkpoint_stage.py"
 
@@ -88,11 +87,6 @@ def patch_runner() -> None:
         text, '"rholratefact 0.500000", "do_newton 1", "newt_start 50", "newt_ramp 10",',
         '"rholratefact 0.500000", f"do_newton {int(os.environ.get(\'AMICA_DO_NEWTON\', \'1\'))}", "newt_start 50", "newt_ramp 10",',
         "Newton switch in input.param",
-    )
-    text = replace_once(
-        text, '"newtrate 1.000000", "do_reject 0", "numrej 10", "rejsig 3.000000",',
-        '"newtrate 1.000000", "do_reject 0", "numrej 10", "rejsig 3.000000",',
-        "stable parameter row",
     )
     text = replace_once(
         text, '"decwindow 1", "max_decs 3", "fix_init 0", "update_A 1", "update_c 1",',
