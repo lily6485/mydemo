@@ -95,7 +95,7 @@ jobs:
           set -euo pipefail
           git -C private-source config user.name "github-actions[bot]"
           git -C private-source config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C private-source add reports/raw_waveform_review/priority_packet16/HUMAN_ADJUDICATION_FORM16.tsv reports/raw_waveform_review/priority_packet16/HUMAN_ADJUDICATION_PROTOCOL16.md
+          git -C private-source add -f reports/raw_waveform_review/priority_packet16/HUMAN_ADJUDICATION_FORM16.tsv reports/raw_waveform_review/priority_packet16/HUMAN_ADJUDICATION_PROTOCOL16.md
           if git -C private-source diff --cached --quiet; then
             echo "Form and protocol already current."
           else
