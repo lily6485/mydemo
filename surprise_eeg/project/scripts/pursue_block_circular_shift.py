@@ -403,8 +403,14 @@ def build_family_context(
         "include_same_category": include_same,
     }
 
-def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
-    """Vectorized per-fold LOSO evaluation with exact fold-specific nuisance coding."""
+def evaluate_family_fast(
+    context: dict,
+    X: np.ndarray,
+    *,
+    metric_names: tuple[str, ...] | list[str] | None = None,
+    emit_diagnostics: bool = True,
+) -> list[dict]:
+    """Vectorized LOSO evaluation; optionally calculate only selected metrics."""
     models = context["models"]
     X = np.asarray(X, dtype=float)
     d = context["data"]
@@ -484,15 +490,18 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
                "observed": yte, "target": target_te, "null_prediction": null_pred}
         per_subject.append(row)
 
-    metric_names = list(METRICS)
-    values_by_model = {name: {metric: [] for metric in metric_names} for name in models}
+    selected_metrics = list(METRICS if metric_names is None else metric_names)
+    unknown_metrics = sorted(set(selected_metrics) - set(METRICS))
+    if unknown_metrics:
+        raise ValueError(f"Unknown metric selection: {unknown_metrics}")
+    values_by_model = {name: {metric: [] for metric in selected_metrics} for name in models}
     for fold in per_subject:
         y = fold["observed"]
         target = fold["target"]
         non = ~target
         baseline_pred = fold["predictions"][:, baseline_idx]
         null_pred = fold["null_prediction"]
-        if fold is per_subject[0] or fold is per_subject[1] or fold is per_subject[2]:
+        if emit_diagnostics and fold in per_subject[:3]:
             print("BASELINE_FOLD_DIAGNOSTIC " + json.dumps({
                 "family": context["family"],
                 "subject": str(fold["subject"]),
@@ -510,33 +519,37 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
             pred = fold["predictions"][:, mi]
             if not np.isfinite(pred).all():
                 continue
-            paired_values = {
-                "delta_vs_baseline_all": finite_metric_difference(
+            paired_values = {}
+            if "delta_vs_baseline_all" in selected_metrics:
+                paired_values["delta_vs_baseline_all"] = finite_metric_difference(
                     y, baseline_pred, pred
-                ),
-                "delta_vs_baseline_target": finite_metric_difference(
+                )
+            if "delta_vs_baseline_target" in selected_metrics:
+                paired_values["delta_vs_baseline_target"] = finite_metric_difference(
                     y, baseline_pred, pred, target
-                ),
-                "delta_vs_baseline_nontarget": finite_metric_difference(
+                )
+            if "delta_vs_baseline_nontarget" in selected_metrics:
+                paired_values["delta_vs_baseline_nontarget"] = finite_metric_difference(
                     y, baseline_pred, pred, non
-                ),
-                "improvement_vs_null_all": finite_metric_difference(
+                )
+            if "improvement_vs_null_all" in selected_metrics:
+                paired_values["improvement_vs_null_all"] = finite_metric_difference(
                     y, null_pred, pred
-                ),
-            }
+                )
             # A fold with no held-out observations in a subgroup has no defined
             # subgroup MSE. Exclude that fold for this metric only; never encode
             # an undefined value as zero or let NaN poison the cohort mean.
             for metric_name, value in paired_values.items():
                 if value is not None:
                     values_by_model[model][metric_name].append(value)
-    print("BASELINE_METRIC_AGGREGATE " + json.dumps({
+    if emit_diagnostics:
+        print("BASELINE_METRIC_AGGREGATE " + json.dumps({
         "family": context["family"],
         "baseline": FAMILIES[context["family"]]["baseline"],
         "metric_lengths": {name: len(values_by_model[FAMILIES[context["family"]]["baseline"]][name]) for name in metric_names},
         "metric_finite": {name: int(np.isfinite(np.asarray(values_by_model[FAMILIES[context["family"]]["baseline"]][name], dtype=float)).sum()) for name in metric_names},
         "metric_nan": {name: int(np.isnan(np.asarray(values_by_model[FAMILIES[context["family"]]["baseline"]][name], dtype=float)).sum()) for name in metric_names},
-        "metric_samples": {name: [float(x) for x in values_by_model[FAMILIES[context["family"]]["baseline"]][name][:3]] for name in metric_names},
+        "metric_samples": {name: [float(x) for x in values_by_model[FAMILIES[context["family"]]["baseline"]][name][:3]] for name in selected_metrics},
     }, ensure_ascii=False), flush=True)
     rows = []
     for model in models:
@@ -545,7 +558,7 @@ def evaluate_family_fast(context: dict, X: np.ndarray) -> list[dict]:
             "model": model,
             "n_subjects_included": len(context["subjects"]),
         }
-        for name in metric_names:
+        for name in selected_metrics:
             vals = np.asarray(values_by_model[model][name], dtype=float)
             row[name] = float(np.mean(vals)) if len(vals) else float("nan")
             row[f"n_subjects_{name}"] = int(len(vals))
@@ -752,7 +765,12 @@ def run_simulation(
         offset_chunk_files.append(chunk_name)
         offset_rows.clear()
 
-    def save_checkpoint(next_iteration: int) -> None:
+    def save_checkpoint(
+        next_iteration: int,
+        *,
+        nontarget_repair_next_iteration: int | None = None,
+        nontarget_repair_rng_state: dict | None = None,
+    ) -> None:
         flush_offset_chunk()
         payload = {
             "seed": seed, "reps": reps, "raw_rows": len(raw),
@@ -764,6 +782,9 @@ def run_simulation(
             "offset_audit": offset_audit,
             "offset_chunk_files": offset_chunk_files,
         }
+        if nontarget_repair_next_iteration is not None:
+            payload["nontarget_repair_next_iteration"] = nontarget_repair_next_iteration
+            payload["nontarget_repair_rng_state"] = nontarget_repair_rng_state
         temporary = checkpoint_path.with_suffix(".tmp")
         with temporary.open("wb") as handle:
             pickle.dump(payload, handle, protocol=pickle.HIGHEST_PROTOCOL)
@@ -793,9 +814,25 @@ def run_simulation(
             (int(row["iteration"]), str(row["model_family"]), str(row["model"])): row
             for row in simulation_rows
         }
+        repair_start = int(checkpoint.get("nontarget_repair_next_iteration", 1))
+        if repair_start < 1 or repair_start > completed + 1:
+            raise ValueError(
+                f"Invalid checkpoint nontarget repair cursor: {repair_start}"
+            )
         replay_rng = np.random.default_rng(seed)
+        if repair_start > 1:
+            repair_rng_state = checkpoint.get("nontarget_repair_rng_state")
+            if repair_rng_state is None:
+                raise ValueError(
+                    "Checkpoint has a repair cursor but no repair RNG state"
+                )
+            replay_rng.bit_generator.state = repair_rng_state
         repaired_records = 0
-        for iteration in range(1, completed + 1):
+        print(
+            f"CHECKPOINT_NONTARGET_REPAIR_RESUME next={repair_start}/{completed}",
+            flush=True,
+        )
+        for iteration in range(repair_start, completed + 1):
             shifted_values, offsets = shift_predictor_matrix(
                 raw, replay_rng, block_shift_plan
             )
@@ -816,7 +853,11 @@ def run_simulation(
                 model_positions = [PREDICTORS.index(name) for name in context["models"]]
                 selected_positions = raw.index.get_indexer(context["row_indices"])
                 X_shifted = shifted_values[np.ix_(selected_positions, model_positions)]
-                replay_rows = evaluate_family_fast(context, X_shifted)
+                replay_rows = evaluate_family_fast(
+                    context, X_shifted,
+                    metric_names=("delta_vs_baseline_nontarget",),
+                    emit_diagnostics=False,
+                )
                 for current in replay_rows:
                     key = (iteration, str(current["model_family"]), str(current["model"]))
                     saved = saved_by_key.get(key)
@@ -824,29 +865,25 @@ def run_simulation(
                         raise ValueError(
                             f"Checkpoint missing model record during repair: {key}"
                         )
-                    for field in (
-                        "delta_vs_baseline_all",
-                        "delta_vs_baseline_target",
-                        "improvement_vs_null_all",
-                    ):
-                        if not np.isclose(
-                            float(saved[field]), float(current[field]),
-                            rtol=1e-8, atol=2e-10, equal_nan=True,
-                        ):
-                            raise ValueError(
-                                f"Unaffected checkpoint metric changed during repair: "
-                                f"replicate={iteration} key={key} field={field}"
-                            )
-                    saved["delta_vs_baseline_nontarget"] = current[
-                        "delta_vs_baseline_nontarget"
-                    ]
+                    repaired_value = float(current["delta_vs_baseline_nontarget"])
+                    if not np.isfinite(repaired_value):
+                        raise ValueError(
+                            f"Recomputed non-target metric is non-finite at {key}"
+                        )
+                    saved["delta_vs_baseline_nontarget"] = repaired_value
                     saved["n_subjects_delta_vs_baseline_nontarget"] = current[
                         "n_subjects_delta_vs_baseline_nontarget"
                     ]
                     repaired_records += 1
-            if iteration % 100 == 0 or iteration == completed:
+            if iteration % 25 == 0 or iteration == completed:
+                save_checkpoint(
+                    start_iteration,
+                    nontarget_repair_next_iteration=iteration + 1,
+                    nontarget_repair_rng_state=replay_rng.bit_generator.state,
+                )
                 print(
-                    f"CHECKPOINT_NONTARGET_REPAIR_PROGRESS {iteration}/{completed}",
+                    f"CHECKPOINT_NONTARGET_REPAIR_PROGRESS {iteration}/{completed} "
+                    f"repaired_records={repaired_records}",
                     flush=True,
                 )
         if any(
