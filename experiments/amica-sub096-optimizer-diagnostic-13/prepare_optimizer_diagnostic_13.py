@@ -91,6 +91,26 @@ def patch_runner() -> None:
 """
     text = replace_once(text, old_binary, new_binary, "diagnostic-only binary fingerprint allowance")
 
+    old_source_guard = """        if previous_summary.get("patched_source_sha256") != patched_source_hashes:
+            raise ValueError("Exact checkpoint patched source fingerprint differs from this build")
+"""
+    new_source_guard = """        if previous_summary.get("patched_source_sha256") != patched_source_hashes:
+            if os.environ.get("AMICA_REPLAY_PENDING_UPDATE") != "1":
+                raise ValueError("Exact checkpoint patched source fingerprint differs from this public build")
+            previous_sources = previous_summary.get("patched_source_sha256")
+            if not isinstance(previous_sources, dict) or set(previous_sources) != set(patched_source_hashes):
+                raise ValueError("Diagnostic source fingerprint key set differs from immutable checkpoint")
+            changed_sources = sorted(
+                name for name in patched_source_hashes
+                if previous_sources[name] != patched_source_hashes[name]
+            )
+            if changed_sources != ["amica17.f90"]:
+                raise ValueError(f"Unexpected diagnostic source fingerprint changes: {changed_sources}")
+            print("DIAGNOSTIC_ONLY_MAIN_LOOP_RESUME_COORDINATE_PATCH_ALLOWED=true", flush=True)
+"""
+    text = replace_once(text, old_source_guard, new_source_guard,
+                        "diagnostic-only main loop source fingerprint allowance")
+
     old_guard = """    if not legacy_convergence_exit:
         raise ValueError(
 """
