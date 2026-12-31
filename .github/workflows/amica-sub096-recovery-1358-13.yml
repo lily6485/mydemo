@@ -275,6 +275,24 @@ jobs:
           import py_compile
           py_compile.compile(str(helper), doraise=True)
           py_compile.compile(str(runner), doraise=True)
+          import importlib.util, tempfile
+          spec = importlib.util.spec_from_file_location("checkpoint_patch_selftest", helper)
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          with tempfile.TemporaryDirectory() as td:
+              synthetic = Path(td) / "amica17.f90"
+              synthetic.write_text(
+                  "call restore_checkpoint_rng\\n"
+                  "!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\\n"
+                  "if (segment_end_iter <= 0) segment_end_iter = max_iter\\n"
+                  "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\\n",
+                  encoding="utf-8",
+              )
+              module.patch_rng_restore_at_optimizer_boundary(Path(td))
+              patched = synthetic.read_text(encoding="utf-8")
+              assert patched.count("DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE") == 1
+              assert "iter == 1358" in patched
+          print("DIAGNOSTIC_CAPTURE_PATCH_SELFTEST_VERIFIED=true")
           print("DIAGNOSTIC_PATCH_PYTHON_SYNTAX_VERIFIED=true")
           print("DIAGNOSTIC_STOP_PATCH_PREPARED=true")
           print("ESTIMATOR_EQUATIONS_OR_PARAMETER_UPDATES_CHANGED=false")
