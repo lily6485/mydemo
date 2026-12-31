@@ -208,11 +208,11 @@ jobs:
                       raise ValueError("AMICA_CAPTURE_ITERATION must be positive")
                   capture_anchor = "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\\n"
                   capture_code = (
-                      f"   if (myrank == 0 .and. iter == {capture_iter}) then\\n"
-                      "      leave = .true.\\n"
-                      "      print *, 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\\n"
-                      "      call flush(6)\\n"
-                      "   end if\\n"
+                      f"   if (myrank == 0 .and. iter == {capture_iter}) then\n"
+                      "      leave = .true.\n"
+                      "      print *, 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\n"
+                      "      call flush(6)\n"
+                      "   end if\n"
                   ) + capture_anchor
                   source = replace_once(source, capture_anchor, capture_code,
                                         "diagnostic capture after likelihood and before parameter update")
@@ -229,9 +229,9 @@ jobs:
           code = runner.read_text()
           pat = re.compile(r'(?m)^        elif previous_summary\.get\("optimizer_binary_sha256"\) != build_info\["binary_sha256"\]:\n            raise ValueError\("Exact checkpoint binary SHA-256 differs from this public build"\)$')
           replacement = '''        elif previous_summary.get("optimizer_binary_sha256") != build_info["binary_sha256"]:
-                      if os.environ.get("AMICA_CAPTURE_ITERATION") != "1358":
-                          raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
-                      print("DIAGNOSTIC_CAPTURE_BINARY_DIFF_ALLOWED=stop-control-only", flush=True)'''
+            if os.environ.get("AMICA_CAPTURE_ITERATION") != "1358":
+                raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
+            print("DIAGNOSTIC_CAPTURE_BINARY_DIFF_ALLOWED=stop-control-only", flush=True)
           code, n = pat.subn(lambda _: replacement, code)
           if n != 1:
               raise SystemExit("Expected one exact binary-fingerprint guard")
