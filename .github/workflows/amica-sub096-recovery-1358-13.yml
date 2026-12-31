@@ -229,9 +229,9 @@ jobs:
           code = runner.read_text()
           pat = re.compile(r'(?m)^        elif previous_summary\.get\("optimizer_binary_sha256"\) != build_info\["binary_sha256"\]:\n            raise ValueError\("Exact checkpoint binary SHA-256 differs from this public build"\)$')
           replacement = '''        elif previous_summary.get("optimizer_binary_sha256") != build_info["binary_sha256"]:
-            if os.environ.get("AMICA_CAPTURE_ITERATION") != "1358":
-                raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
-            print("DIAGNOSTIC_CAPTURE_BINARY_DIFF_ALLOWED=stop-control-only", flush=True)
+                      if os.environ.get("AMICA_CAPTURE_ITERATION") != "1358":
+                          raise ValueError("Exact checkpoint binary SHA-256 differs from this public build")
+                      print("DIAGNOSTIC_CAPTURE_BINARY_DIFF_ALLOWED=stop-control-only", flush=True)
           code, n = pat.subn(lambda _: replacement, code)
           if n != 1:
               raise SystemExit("Expected one exact binary-fingerprint guard")
