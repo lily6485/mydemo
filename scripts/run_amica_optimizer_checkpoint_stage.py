@@ -928,8 +928,37 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 raise ValueError("Exact checkpoint linked library fingerprint differs from the previous stage")
             if previous_summary.get("runner_image_os") != build_info["runner_image_os"]:
                 raise ValueError("Exact checkpoint runner image OS differs from the previous stage")
-            if previous_summary.get("build_packages") != build_info["build_packages"]:
-                raise ValueError("Exact checkpoint build package versions differ from the previous stage")
+            expected_packages = previous_summary.get("build_packages", {})
+            current_packages = build_info.get("build_packages", {})
+            package_names = sorted(set(expected_packages) | set(current_packages))
+            package_diff = {
+                name: {
+                    "checkpoint": expected_packages.get(name),
+                    "current": current_packages.get(name),
+                    "status": (
+                        "match" if expected_packages.get(name) == current_packages.get(name)
+                        else "missing_from_checkpoint" if name not in expected_packages
+                        else "missing_from_runner" if name not in current_packages
+                        else "version_mismatch"
+                    ),
+                }
+                for name in package_names
+                if expected_packages.get(name) != current_packages.get(name)
+            }
+            print(
+                "CHECKPOINT_BUILD_PACKAGE_VERSION_DIFF="
+                + json.dumps({
+                    "checkpoint_packages": expected_packages,
+                    "current_packages": current_packages,
+                    "differences": package_diff,
+                }, sort_keys=True),
+                flush=True,
+            )
+            if package_diff:
+                raise ValueError(
+                    "Exact checkpoint build package versions differ from the previous stage; "
+                    f"per_package_diff={json.dumps(package_diff, sort_keys=True)}"
+                )
             if previous_summary.get("runner_image_version") != build_info["runner_image_version"]:
                 # Hosted runner image labels are mutable. For fingerprint-v2
                 # checkpoints, exact binary SHA, normalized linked-library SHA,
