@@ -116,7 +116,8 @@ jobs:
             --output-dir reports/raw_waveform_review/priority_packet16 \
             --source-commit 2b2929557878cbd1278c7ef5281f6f875b74152a \
             --radius-seconds 0.1 >/tmp/adjudication-evidence16.log 2>&1; then
-            echo "Sample-level adjudication evidence export failed."
+            echo "Sample-level adjudication evidence export failed; sanitized traceback follows:"
+            tail -n 100 /tmp/adjudication-evidence16.log
             exit 7
           fi
           test "$(find reports/raw_waveform_review/priority_packet16 -maxdepth 1 -name 'priority-[0-9][0-9]-samples16.tsv' | wc -l)" -eq 19
@@ -162,7 +163,7 @@ jobs:
           set +e
           if [[ -d frozen_source/.git ]]; then datalad -C frozen_source drop --what all --reckless availability >/tmp/drop16.log 2>&1; fi
           rm -rf frozen_source cogsci16/.pytest_cache cogsci16/src/cogsci16.egg-info
-          rm -f /tmp/apt16.log /tmp/clone16.log /tmp/checkout16.log /tmp/datalad-get16.log /tmp/render-waveform-review16.log /tmp/commit16.log /tmp/fetch16.log /tmp/rebase16.log /tmp/push16.log /tmp/drop16.log
+          rm -f /tmp/apt16.log /tmp/clone16.log /tmp/checkout16.log /tmp/datalad-get16.log /tmp/render-waveform-review16.log /tmp/commit16.log /tmp/fetch16.log /tmp/rebase16.log /tmp/push16.log /tmp/drop16.log /tmp/adjudication-evidence16.log
           echo "Temporary source data cleanup attempted."
 
 # Re-render the private packet after adding per-channel normalized shape views 16.
