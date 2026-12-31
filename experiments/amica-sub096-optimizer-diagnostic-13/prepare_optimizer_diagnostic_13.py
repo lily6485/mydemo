@@ -27,10 +27,14 @@ def patch_helper() -> None:
     text = HELPER.read_text(encoding="utf-8")
     if "import os\n" not in text:
         text = replace_once(text, "import argparse\n", "import argparse\nimport os\n", "helper os import")
+    text = replace_once(
+        text, "iter = resume_iter + 1", "iter = resume_iter",
+        "re-evaluate checkpoint boundary likelihood and apply its pending update",
+    )
     start = text.index("def patch_rng_restore_at_optimizer_boundary(")
     end = text.index("\ndef patch_source(", start)
     function = """def patch_rng_restore_at_optimizer_boundary(source_dir: Path) -> None:
-    \"\"\"Restore RNG, replay the pending 1358 update, and add a diagnostic stop.\"\"\"
+    \"\"\"Restore the saved RNG and capture the requested likelihood before update.\"\"\"
     source_path = source_dir / "amica17.f90"
     source = source_path.read_text(encoding="utf-8")
     if source.count("call restore_checkpoint_rng") != 1:
@@ -45,23 +49,6 @@ end if
 
 \"\"\" + anchor
     source = replace_once(source, anchor, addition, "final pre-optimizer RNG restore boundary")
-
-    if os.environ.get("AMICA_REPLAY_PENDING_UPDATE") == "1":
-        pending_anchor = "call system_clock(c1)\\ndo\\n"
-        pending_update = (
-            "call system_clock(c1)\\n"
-            "if (resume_iter > 0) then\\n"
-            "   iter = resume_iter\\n"
-            "   call get_updates_and_likelihood\\n"
-            "   call accum_updates_and_likelihood\\n"
-            "   call update_params\\n"
-            "   last_completed_iter = resume_iter\\n"
-            "   iter = resume_iter + 1\\n"
-            "end if\\n"
-            "do\\n"
-        )
-        source = replace_once(source, pending_anchor, pending_update,
-                              "replay pending pre-update checkpoint iteration")
 
     capture = os.environ.get("AMICA_CAPTURE_ITERATION")
     if capture:
@@ -79,6 +66,7 @@ end if
         source = replace_once(source, capture_anchor, capture_code,
                               "diagnostic capture after likelihood and before parameter update")
     source_path.write_text(source, encoding="utf-8")
+
 
 
 def patch_runner() -> None:
@@ -142,7 +130,7 @@ def main() -> None:
     py_compile.compile(str(HELPER), doraise=True)
     py_compile.compile(str(RUNNER), doraise=True)
     print("DIAGNOSTIC_PATCH_PYTHON_SYNTAX_VERIFIED=true")
-    print("PENDING_ITERATION_1358_UPDATE_REPLAY_ENABLED=true")
+    print("RESUME_AT_ITERATION_1358_TO_REPLAY_PENDING_UPDATE=true")
     print("CAPTURE_AFTER_LL_1362_BEFORE_UPDATE=true")
     print("ESTIMATOR_EQUATIONS_CHANGED=false")
 
