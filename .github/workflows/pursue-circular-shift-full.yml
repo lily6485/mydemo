@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   full-circular-shift:
-    if: contains(toJSON(github.event.commits.*.modified), 'pursue-circular-shift-request.json') || contains(toJSON(github.event.commits.*.added), 'pursue-circular-shift-request.json')
+    if: github.ref_name == 'compute/surprise-eeg-pursue'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     defaults:
@@ -198,7 +198,7 @@ jobs:
           retention-days: 90
 
   temporal-alignment-negative-control:
-    if: contains(toJSON(github.event.commits.*.modified), 'pursue-temporal-alignment-negative-control-request.json') || contains(toJSON(github.event.commits.*.added), 'pursue-temporal-alignment-negative-control-request.json')
+    if: github.ref_name == 'compute/pursue-temporal-alignment-negative-control'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     defaults:
