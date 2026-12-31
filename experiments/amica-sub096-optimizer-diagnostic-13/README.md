@@ -46,6 +46,14 @@ At the pinned upstream source:
 
 The evidence points to the Newton/parameter-update transition as a high-priority hypothesis, not a proven single cause. The likelihood records alone cannot identify which parameter block caused the decline.
 
+## Critical resume-boundary correction
+
+The recovery checkpoint at iteration 1358 is deliberately captured **after LL[1358] is evaluated but before the corresponding `update_params` call**. A normal exact-state resume starts the loop at iteration 1359; by itself, that would skip the pending update that historically produced LL[1359]. Such a run would not be a valid baseline replay.
+
+Therefore every 13-A arm must first restore the saved RNG and optimizer controls, recompute the deterministic iteration-1358 sufficient statistics from the same input/model state, and apply exactly that pending iteration-1358 update once before entering iteration 1359. Source inspection confirms `get_updates_and_likelihood` contains no random-number calls in the pinned upstream source, so recomputing its sufficient statistics does not consume the saved RNG stream. The diagnostic runner patcher is stored alongside this protocol and must pass Python syntax checks before any fit starts.
+
+The first acceptance test remains strict: the baseline must reproduce historical LL, learning-rate, and `nd` records for 1359–1362 within absolute tolerance `5e-10`. If it does not, stop; do not interpret either ablation. The pending-update replay is a necessary execution-boundary correction, not an estimator change.
+
 ## Experiment 13-A: one-step controlled attribution
 
 Use the iteration-1358 checkpoint as the identical starting state for every arm. Each arm gets its own fresh work directory and output branch; never resume one arm from another arm.
@@ -76,5 +84,6 @@ Do not implement rollback by merely reducing the learning rate after a decrease:
 
 - Protocol branch created: `experiments/amica-sub096-optimizer-diagnostic-13`.
 - This document is a research plan only.
+- A diagnostic patcher has been added; it is execution plumbing only and has not been run against the optimizer yet.
 - No new optimizer run has been launched.
 - No source checkpoint, Stage-5 checkpoint, or recovery checkpoint has been modified.
