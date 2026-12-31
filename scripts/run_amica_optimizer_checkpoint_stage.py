@@ -799,25 +799,58 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             expected_patch_hashes, candidate_hashes
         )
         if selected_profile == "legacy":
+            # A non-converged, max-iteration checkpoint from the exact legacy
+            # source profile is not a false-positive convergence and must not
+            # be forced through the min_dll migration path. Verify its saved
+            # counter against the archived LL history, then resume it unchanged.
             if (
-                original_summary.get("stop_reason") != "likelihood_increment_threshold"
-                or original_summary.get("convergence_criteria_met") is not True
+                original_summary.get("stop_reason") == "max_iter_or_unknown_exit"
+                and original_summary.get("convergence_criteria_met") is False
             ):
-                raise ValueError(
-                    "Legacy AMICA checkpoint requires an explicit supported migration; "
-                    "only verified legacy min_dll false-positive stops are currently migratable"
+                state_path = previous / "checkpoint_state.txt"
+                ll_path = previous / "LL"
+                if not state_path.is_file() or not ll_path.is_file():
+                    raise ValueError("Non-converged legacy checkpoint lacks optimizer state or LL history")
+                state = parse_checkpoint_state(state_path)
+                completed = int(state["completed_iter"])
+                if (
+                    completed != int(original_summary.get("optimizer_iteration_end", -1))
+                    or completed != int(original_summary.get("cumulative_stage_iteration_count", -1))
+                ):
+                    raise ValueError("Non-converged legacy checkpoint iteration provenance mismatch")
+                ll = np.fromfile(ll_path, dtype="<f8")
+                thresholds = original_summary.get("runtime_thresholds", {})
+                min_dll = float(thresholds.get("min dll", float("nan")))
+                recomputed = recompute_min_dll_counter(ll, completed, min_dll)
+                if int(state["numincs"]) != recomputed:
+                    raise ValueError(
+                        "Non-converged legacy checkpoint numincs does not match recomputed LL history"
+                    )
+                print(
+                    "LEGACY_NONCONVERGED_CHECKPOINT_VERIFIED_WITHOUT_MIGRATION "
+                    f"completed_iter={completed} numincs={recomputed}",
+                    flush=True,
                 )
-            migrated_previous = outdir / "_migrated_previous_checkpoint"
-            migration_audit = migrate_legacy_likelihood_checkpoint(
-                previous, migrated_previous,
-                participant_id=participant_id,
-                input_sha=prep["amica_input_sha256"],
-                total_cap=args.total_iteration_cap,
-                legacy_source_hashes=candidate_hashes["legacy"],
-                migrated_source_hashes=candidate_hashes["legacy_counter_migrated"],
-            )
-            previous = migrated_previous
-            expected_patch_hashes = candidate_hashes["legacy_counter_migrated"]
+            else:
+                if (
+                    original_summary.get("stop_reason") != "likelihood_increment_threshold"
+                    or original_summary.get("convergence_criteria_met") is not True
+                ):
+                    raise ValueError(
+                        "Legacy AMICA checkpoint requires an explicit supported migration; "
+                        "only verified legacy min_dll false-positive stops are currently migratable"
+                    )
+                migrated_previous = outdir / "_migrated_previous_checkpoint"
+                migration_audit = migrate_legacy_likelihood_checkpoint(
+                    previous, migrated_previous,
+                    participant_id=participant_id,
+                    input_sha=prep["amica_input_sha256"],
+                    total_cap=args.total_iteration_cap,
+                    legacy_source_hashes=candidate_hashes["legacy"],
+                    migrated_source_hashes=candidate_hashes["legacy_counter_migrated"],
+                )
+                previous = migrated_previous
+                expected_patch_hashes = candidate_hashes["legacy_counter_migrated"]
         n_components, state = validate_previous_checkpoint(
             previous, participant_id, prep["amica_input_sha256"], args.total_iteration_cap,
             input_info["n_channels"],
@@ -895,10 +928,20 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 raise ValueError("Exact checkpoint linked library fingerprint differs from the previous stage")
             if previous_summary.get("runner_image_os") != build_info["runner_image_os"]:
                 raise ValueError("Exact checkpoint runner image OS differs from the previous stage")
-            if previous_summary.get("runner_image_version") != build_info["runner_image_version"]:
-                raise ValueError("Exact checkpoint runner image version differs from the previous stage")
             if previous_summary.get("build_packages") != build_info["build_packages"]:
                 raise ValueError("Exact checkpoint build package versions differ from the previous stage")
+            if previous_summary.get("runner_image_version") != build_info["runner_image_version"]:
+                # Hosted runner image labels are mutable. For fingerprint-v2
+                # checkpoints, exact binary SHA, normalized linked-library SHA,
+                # compiler and package versions above provide the reproducible
+                # ABI/build identity; record the image-label drift, do not treat
+                # the label alone as a binary incompatibility.
+                print(
+                    "RUNNER_IMAGE_VERSION_LABEL_CHANGED_BUT_EXACT_BUILD_AND_LIBRARY_FINGERPRINTS_MATCH "
+                    f"previous={previous_summary.get('runner_image_version')} "
+                    f"current={build_info['runner_image_version']}",
+                    flush=True,
+                )
         else:
             validate_legacy_checkpoint_build_environment(build_info)
             print(
