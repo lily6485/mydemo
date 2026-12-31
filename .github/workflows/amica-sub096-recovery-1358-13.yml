@@ -189,9 +189,9 @@ jobs:
               """Restore RNG at the optimizer boundary and optionally stop after one evaluated LL."""
               source_path = source_dir / "amica17.f90"
               source = source_path.read_text(encoding="utf-8")
-              if source.count("call restore_checkpoint_rng") != 1:
+                  "call restore_checkpoint_rng\n"
                   raise ValueError("Source is already runtime-patched or lacks the original RNG restore call")
-              anchor = """!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+                  "!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\n"
           if (segment_end_iter <= 0) segment_end_iter = max_iter
           """
               addition = """if (resume_iter > 0) then
@@ -206,7 +206,7 @@ jobs:
                   capture_iter = int(capture)
                   if capture_iter < 1:
                       raise ValueError("AMICA_CAPTURE_ITERATION must be positive")
-                  capture_anchor = "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\n"
+                  "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\n",
                   capture_code = (
                       f"   if (myrank == 0 .and. iter == {capture_iter}) then\n"
                       "      leave = .true.\n"
@@ -282,10 +282,10 @@ jobs:
           with tempfile.TemporaryDirectory() as td:
               synthetic = Path(td) / "amica17.f90"
               synthetic.write_text(
-                  "call restore_checkpoint_rng\\n"
-                  "!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\\n"
-                  "if (segment_end_iter <= 0) segment_end_iter = max_iter\\n"
-                  "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\\n",
+                  "call restore_checkpoint_rng\n"
+                  "!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\n"
+                  "if (segment_end_iter <= 0) segment_end_iter = max_iter\n"
+                  "   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\n",
                   encoding="utf-8",
               )
               module.patch_rng_restore_at_optimizer_boundary(Path(td))
