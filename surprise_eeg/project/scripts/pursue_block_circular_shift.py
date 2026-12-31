@@ -501,7 +501,7 @@ def evaluate_family_fast(
         non = ~target
         baseline_pred = fold["predictions"][:, baseline_idx]
         null_pred = fold["null_prediction"]
-        if emit_diagnostics and fold in per_subject[:3]:
+        if emit_diagnostics and any(fold is item for item in per_subject[:3]):
             print("BASELINE_FOLD_DIAGNOSTIC " + json.dumps({
                 "family": context["family"],
                 "subject": str(fold["subject"]),
@@ -546,9 +546,9 @@ def evaluate_family_fast(
         print("BASELINE_METRIC_AGGREGATE " + json.dumps({
         "family": context["family"],
         "baseline": FAMILIES[context["family"]]["baseline"],
-        "metric_lengths": {name: len(values_by_model[FAMILIES[context["family"]]["baseline"]][name]) for name in metric_names},
-        "metric_finite": {name: int(np.isfinite(np.asarray(values_by_model[FAMILIES[context["family"]]["baseline"]][name], dtype=float)).sum()) for name in metric_names},
-        "metric_nan": {name: int(np.isnan(np.asarray(values_by_model[FAMILIES[context["family"]]["baseline"]][name], dtype=float)).sum()) for name in metric_names},
+        "metric_lengths": {name: len(values_by_model[FAMILIES[context["family"]]["baseline"]][name]) for name in selected_metrics},
+        "metric_finite": {name: int(np.isfinite(np.asarray(values_by_model[FAMILIES[context["family"]]["baseline"]][name], dtype=float)).sum()) for name in selected_metrics},
+        "metric_nan": {name: int(np.isnan(np.asarray(values_by_model[FAMILIES[context["family"]]["baseline"]][name], dtype=float)).sum()) for name in selected_metrics},
         "metric_samples": {name: [float(x) for x in values_by_model[FAMILIES[context["family"]]["baseline"]][name][:3]] for name in selected_metrics},
     }, ensure_ascii=False), flush=True)
     rows = []
