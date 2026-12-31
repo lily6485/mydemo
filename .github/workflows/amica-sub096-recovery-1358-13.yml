@@ -235,9 +235,8 @@ jobs:
           code, n = pat.subn(lambda _: replacement, code)
           if n != 1:
               raise SystemExit("Expected one exact binary-fingerprint guard")
-          legacy_block = re.compile(
-              r'(?ms)^        if selected_profile == "legacy":\\n.*?^            expected_patch_hashes = candidate_hashes\\["legacy_counter_migrated"\\]\\n'
-          )
+          legacy_start = code.index("        if selected_profile == \"legacy\":")
+          legacy_end = code.index("        n_components, state = validate_previous_checkpoint(", legacy_start)
           legacy_replacement = '''        if selected_profile == "legacy":
               if (
                   original_summary.get("stop_reason") == "max_iter_or_unknown_exit"
@@ -254,10 +253,7 @@ jobs:
                           "Non-converged legacy checkpoint counter does not match the "
                           "corrected non-negative LL-increment rule"
                       )
-                  print(
-                      "LEGACY_NONCONVERGED_MAX_ITER_CHECKPOINT_ACCEPTED=true",
-                      flush=True,
-                  )
+                  print("LEGACY_NONCONVERGED_MAX_ITER_CHECKPOINT_ACCEPTED=true", flush=True)
               elif (
                   original_summary.get("stop_reason") == "likelihood_increment_threshold"
                   and original_summary.get("convergence_criteria_met") is True
@@ -278,10 +274,7 @@ jobs:
                       "Legacy AMICA checkpoint is neither a verified non-converged max-iteration "
                       "checkpoint nor a supported false-positive convergence stop"
                   )
-'''
-          code, n = legacy_block.subn(lambda _: legacy_replacement, code)
-          if n != 1:
-              raise SystemExit("Expected one legacy checkpoint migration guard")
+          code = code[:legacy_start] + legacy_replacement + code[legacy_end:]
           runner.write_text(code)
           import py_compile
           py_compile.compile(str(helper), doraise=True)
