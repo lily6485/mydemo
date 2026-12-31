@@ -170,7 +170,7 @@ jobs:
       - name: Prepare exact diagnostic stop-before-update patch
         shell: bash
         env:
-          AMICA_CAPTURE_ITERATION: \${{ env.CAPTURE_ITERATION }}
+          AMICA_CAPTURE_ITERATION: ${{ env.CAPTURE_ITERATION }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -342,7 +342,7 @@ end if
               "stage_summary": summary,
           }
           Path("/tmp/sub096-recovery-validation.json").write_text(json.dumps(report, indent=2) + "\n")
-          Path("report/sub096-recovery-1358/recovery_validation.json").write_text(json.dumps(report, indent=2) + "\\n")
+          Path("report/sub096-recovery-1358/recovery_validation.json").write_text(json.dumps(report, indent=2) + "\n")
           print(json.dumps({k:v for k,v in report.items() if k != "checkpoint_sha256_manifest"}, indent=2))
           PY
       - name: Publish new private recovery checkpoint branch
