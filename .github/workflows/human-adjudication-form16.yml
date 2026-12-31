@@ -1,11 +1,6 @@
 name: Build private human adjudication packet 16
 
-on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/human-adjudication-form16.yml"
-  workflow_dispatch:
+on: push
 
 permissions:
   contents: read
