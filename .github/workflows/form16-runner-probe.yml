@@ -10,3 +10,5 @@ jobs:
         run: |
           echo "FORM16_PUBLIC_RUNNER_OK=true"
           echo "RUN_ID=$GITHUB_RUN_ID"
+
+# Trigger probe after workflow is present on the default branch.
