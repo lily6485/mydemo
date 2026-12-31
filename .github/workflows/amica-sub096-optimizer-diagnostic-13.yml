@@ -77,6 +77,16 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11.18"
+      - name: Prepare pending-update replay and 1362 diagnostic capture
+        shell: bash
+        env:
+          AMICA_REPLAY_PENDING_UPDATE: "1"
+          AMICA_CAPTURE_ITERATION: "1362"
+          AMICA_DO_NEWTON: "1"
+          AMICA_UPDATE_A: "1"
+        run: |
+          set -euo pipefail
+          python -m py_compile diagnostic-protocol/experiments/amica-sub096-optimizer-diagnostic-13/prepare_optimizer_diagnostic_13.py\n          python diagnostic-protocol/experiments/amica-sub096-optimizer-diagnostic-13/prepare_optimizer_diagnostic_13.py
       - name: Install pinned Python and Fortran/MPI dependencies
         shell: bash
         run: |
@@ -189,16 +199,6 @@ jobs:
           assert prep["sampling_rate_hz"] == 1000.0
           print("SUB096_FDT_SHA256_VERIFIED=" + digest)
           PY
-      - name: Prepare pending-update replay and 1362 diagnostic capture
-        shell: bash
-        env:
-          AMICA_REPLAY_PENDING_UPDATE: "1"
-          AMICA_CAPTURE_ITERATION: "1362"
-          AMICA_DO_NEWTON: "1"
-          AMICA_UPDATE_A: "1"
-        run: |
-          set -euo pipefail
-          python diagnostic-protocol/experiments/amica-sub096-optimizer-diagnostic-13/prepare_optimizer_diagnostic_13.py
       - name: Stage read-only iteration-1358 checkpoint separately for each arm
         shell: bash
         run: |
@@ -256,7 +256,7 @@ jobs:
                   if m: out[int(m.group(1))] = tuple(float(m.group(i)) for i in (2,3,4))
               return out
           old, new = records(old_log), records(replay)
-          for it in range(1359, 1363):
+          for it in range(1358, 1363):
               if it not in old or it not in new:
                   raise SystemExit(f"Missing baseline comparison record at iteration {it}")
               for label, x, y in zip(("lrate","LL","nd"), old[it], new[it]):
@@ -280,8 +280,8 @@ jobs:
               "status":"pass","arm":"baseline","do_newton":1,"update_A":1,
               "capture_iteration":1362,"capture_point":"after LL[1362], before update_params",
               "pending_update_replay":"iteration 1358 recomputed and applied once",
-              "historical_comparison_range":[1359,1362],"tolerance_abs":5e-10,
-              "records":{str(k):{"lrate":new[k][0],"LL":new[k][1],"nd":new[k][2]} for k in range(1359,1363)},
+              "boundary_re_evaluation_iteration":1358,"historical_comparison_range":[1359,1362],"tolerance_abs":5e-10,
+              "records":{str(k):{"lrate":new[k][0],"LL":new[k][1],"nd":new[k][2]} for k in range(1358,1363)},
               "parameter_arrays":arrays,"convergence_criteria_met":False,
               "fit_usable_for_component_review":False,"not_for_connectivity":True,
               "checkpoint_resume_eligible":False
