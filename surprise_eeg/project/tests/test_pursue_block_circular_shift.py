@@ -299,6 +299,36 @@ def test_compact_fold_nuisance_matches_frozen_dense_builder(family):
 
 
 @pytest.mark.parametrize("family", ["target_status", "physical_category"])
+def test_selected_metric_evaluation_matches_full_and_omits_other_metrics(family):
+    raw = make_raw(n_subjects=3)
+    included = raw[parse_bool_series(raw.included_primary)].copy()
+    included["physical_category_index"] = pd.to_numeric(
+        included.physical_category_index, errors="coerce"
+    )
+    included = included[included.physical_category_index.notna()].copy()
+    context = build_family_context(included, family, min_subjects=2)
+    X = raw.loc[context["row_indices"], context["models"]].to_numpy(float)
+    full = evaluate_family_fast(context, X)
+    selected = evaluate_family_fast(
+        context, X,
+        metric_names=("delta_vs_baseline_nontarget",),
+        emit_diagnostics=False,
+    )
+    assert len(selected) == len(full)
+    for full_row, selected_row in zip(full, selected):
+        assert selected_row["model"] == full_row["model"]
+        assert selected_row["delta_vs_baseline_nontarget"] == pytest.approx(
+            full_row["delta_vs_baseline_nontarget"], rel=1e-12, abs=1e-12
+        )
+        assert selected_row["n_subjects_delta_vs_baseline_nontarget"] == (
+            full_row["n_subjects_delta_vs_baseline_nontarget"]
+        )
+        assert "delta_vs_baseline_all" not in selected_row
+        assert "delta_vs_baseline_target" not in selected_row
+        assert "improvement_vs_null_all" not in selected_row
+
+
+@pytest.mark.parametrize("family", ["target_status", "physical_category"])
 def test_fast_sufficient_statistics_match_frozen_fit_fold(family):
     raw = make_raw(n_subjects=3)
     included = raw[parse_bool_series(raw.included_primary)].copy()
