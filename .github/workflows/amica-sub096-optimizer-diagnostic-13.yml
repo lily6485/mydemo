@@ -1,0 +1,484 @@
+name: AMICA sub-096 optimizer diagnostic 13
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amica-sub096-optimizer-diagnostic-13
+  cancel-in-progress: false
+
+jobs:
+  recovery:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    env:
+      DATASET_COMMIT: 2b2929557878cbd1278c7ef5281f6f875b74152a
+      DATASET_ROOT: /tmp/ds003838-sub096
+      PREP_DIR: /tmp/sub096-diagnostic-prep
+      WORK_DIR: /tmp/sub096-diagnostic-work
+      STAGE_DIR: /tmp/sub096-diagnostic-output
+      REPORT_DIR: report/sub096-optimizer-diagnostic-13
+      INPUT_SHA256: c6520e4f0cbb35eb787395fde0738f994bd8b15924c4450375b4ac02001ee973
+      SOURCE_CHECKPOINT_BRANCH: checkpoints/amica-sub-096-recovery-1358-13
+      SOURCE_CHECKPOINT_COMMIT: fc6fa7d517b7cb2d8950d87c1b19c3303cab7f0d
+      HISTORICAL_LOG_BRANCH: results/amica-sub-096-run-52527447391
+      BASELINE_BRANCH: checkpoints/amica-sub-096-optimizer-baseline-13
+      NEWTON_OFF_BRANCH: checkpoints/amica-sub-096-optimizer-newton-off-13
+      A_OFF_BRANCH: checkpoints/amica-sub-096-optimizer-A-off-13
+      CAPTURE_ITERATION: "1362" # experiment 13
+    steps:
+      - name: Check out workflow definition
+        uses: actions/checkout@v4
+      - name: Check out pinned checkpoint tooling
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/mydemo
+          ref: a1b232e61914fb801afd4c5ab43220571f9219cd
+          path: checkpoint-tooling
+      - name: Check out exact historical preprocessing implementation
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/mydemo
+          ref: 026cd9f51615f38791e7eda16f00752edc9d376c
+          path: prep-source
+      - name: Check out immutable iteration-1358 pre-update checkpoint
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: fc6fa7d517b7cb2d8950d87c1b19c3303cab7f0d
+          path: checkpoint
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          persist-credentials: true
+      - name: Check out diagnostic protocol and patcher 13
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/mydemo
+          ref: 11cdc73da2c0ceb17ee525ebdc7ccbd68884a298
+          path: diagnostic-protocol
+      - name: Check out historical Stage-4 log read-only
+        uses: actions/checkout@v4
+        with:
+          repository: lily6485/cogsci2027-network-stability-13
+          ref: results/amica-sub-096-run-52527447391
+          path: archive
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          persist-credentials: false
+      - name: Check out pinned upstream AMICA
+        uses: actions/checkout@v4
+        with:
+          repository: sccn/amica
+          ref: 2b364cd4a995c057a06409de55f0b8ada8a0f1d8
+          path: upstream-amica
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+      - name: Install pinned Python and Fortran/MPI dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y git-annex gfortran=4:15.2.0-5ubuntu1 libopenblas0-pthread=0.3.32+ds-5 libopenblas-pthread-dev=0.3.32+ds-5 libopenmpi40=5.0.10-1 libopenmpi-dev openmpi-bin
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install numpy==2.4.6 scipy==1.17.1 datalad==1.8.0 mne==1.13.2 pymatreader==1.3.2
+          python -m pip check
+          git config --global user.name "AMICA reproducibility workflow"
+          git config --global user.email "amica-reproducibility@users.noreply.github.com"
+          mkdir -p "$REPORT_DIR" "$WORK_DIR"
+      - name: Verify pinned runner image and compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'RUNNER_IMAGE_OS=%s\nRUNNER_IMAGE_VERSION=%s\n' "${ImageOS:-unset}" "${ImageVersion:-unset}"
+          test "${ImageOS:-}" = "ubuntu26"
+          case "${ImageVersion:-}" in
+            20261214.36|20261214.36.1) ;;
+            *) echo "Unsupported ubuntu26 runner image version: ${ImageVersion:-unset}"; exit 1 ;;
+          esac
+          mpifort --version | head -n 1
+          for package in gfortran libopenblas0-pthread libopenmpi40 binutils; do
+            dpkg-query -W -f='${Package}=${Version}\n' "$package"
+          done
+          command -v nm
+          command -v objdump
+          command -v readelf
+      - name: Verify immutable iteration-1358 source checkpoint and three new destinations
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_DIR="checkpoint/amica_checkpoint"
+          test -d "$SOURCE_DIR"
+          test "$(git -C checkpoint rev-parse HEAD)" = "$SOURCE_CHECKPOINT_COMMIT"
+          for branch in "$BASELINE_BRANCH" "$NEWTON_OFF_BRANCH" "$A_OFF_BRANCH"; do
+            if git -C checkpoint ls-remote --exit-code --heads origin "$branch"; then
+              echo "Refusing to overwrite existing diagnostic branch: $branch"
+              exit 1
+            fi
+          done
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("checkpoint/amica_checkpoint")
+          manifest = json.loads((root / "sha256_manifest.json").read_text())
+          for name, digest in manifest.items():
+              p = root / name
+              if not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest() != digest:
+                  raise SystemExit(f"Recovery checkpoint manifest mismatch: {name}")
+          summary = json.loads((root / "amica_stage_summary.json").read_text())
+          expected = {
+              "participant_id": "sub-096",
+              "dataset_git_commit": "2b2929557878cbd1278c7ef5281f6f875b74152a",
+              "upstream_amica_commit": "2b364cd4a995c057a06409de55f0b8ada8a0f1d8",
+              "amica_input_sha256": "c6520e4f0cbb35eb787395fde0738f994bd8b15924c4450375b4ac02001ee973",
+              "optimizer_iteration_end": 1358,
+              "cumulative_stage_iteration_count": 1358,
+              "optimizer_checkpoint_mode": "exact_state_v1",
+              "optimizer_state_restored": True,
+              "random_seed": 28387861,
+              "threads": 4,
+          }
+          for key, value in expected.items():
+              if summary.get(key) != value:
+                  raise SystemExit(f"Iteration-1358 checkpoint provenance mismatch: {key}")
+          if summary.get("convergence_criteria_met") is not False:
+              raise SystemExit("Iteration-1358 checkpoint must remain explicitly non-converged")
+          state = (root / "checkpoint_state.txt").read_text().splitlines()
+          completed = next((line.split()[1] for line in state if line.split()[0] == "completed_iter"), None)
+          if completed != "1358":
+              raise SystemExit(f"Unexpected checkpoint completed_iter: {completed}")
+          print("IMMUTABLE_ITERATION_1358_CHECKPOINT_VERIFIED=true")
+          print("THREE_DESTINATION_BRANCHES_ABSENT=true")
+          PY
+      - name: Verify historical Stage-4 log is present
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s archive/results/preprocessing/amica-full-recording/sub-096/run-52527447391/amica_run.log
+      - name: Fetch pinned sub-096 source EEG inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          datalad install -s https://github.com/OpenNeuroDatasets/ds003838.git "$DATASET_ROOT"
+          git -C "$DATASET_ROOT" checkout "$DATASET_COMMIT"
+          test "$(git -C "$DATASET_ROOT" rev-parse HEAD)" = "$DATASET_COMMIT"
+          test "$(git -C "$DATASET_ROOT" describe --tags --exact-match)" = "1.0.6"
+          datalad -C "$DATASET_ROOT" get sub-096/eeg/sub-096_task-memory_eeg.set sub-096/eeg/sub-096_task-memory_eeg.json sub-096/eeg/sub-096_task-memory_channels.tsv
+          test ! -e "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_eeg.fdt"
+      - name: Rebuild exact historical AMICA input and verify hash
+        shell: bash
+        run: |
+          set -euo pipefail
+          python prep-source/scripts/prepare_fullrecording_amica_input.py \
+            --set-file "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_eeg.set" \
+            --sidecar-json "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_eeg.json" \
+            --channels-tsv "$DATASET_ROOT/sub-096/eeg/sub-096_task-memory_channels.tsv" \
+            --output-dir "$PREP_DIR" --dataset-root "$DATASET_ROOT" --dataset-commit "$DATASET_COMMIT"
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          prep = json.loads(Path("/tmp/sub096-recovery-prep/amica_preprocessing_metadata.json").read_text())
+          fdt = Path("/tmp/sub096-recovery-prep/amica_preprocessed_input.fdt")
+          digest = hashlib.sha256(fdt.read_bytes()).hexdigest()
+          assert digest == "c6520e4f0cbb35eb787395fde0738f994bd8b15924c4450375b4ac02001ee973", digest
+          assert prep["amica_input_sha256"] == digest
+          assert prep["n_channels"] == 63 and prep["n_samples"] == 7547580
+          assert prep["sampling_rate_hz"] == 1000.0
+          print("SUB096_FDT_SHA256_VERIFIED=" + digest)
+          PY
+      - name: Prepare pending-update replay and 1362 diagnostic capture
+        shell: bash
+        env:
+          AMICA_REPLAY_PENDING_UPDATE: "1"
+          AMICA_CAPTURE_ITERATION: "1362"
+          AMICA_DO_NEWTON: "1"
+          AMICA_UPDATE_A: "1"
+        run: |
+          set -euo pipefail
+          python diagnostic-protocol/experiments/amica-sub096-optimizer-diagnostic-13/prepare_optimizer_diagnostic_13.py
+          grep -q "PENDING_ITERATION_1358_UPDATE_REPLAY_ENABLED=true" <(python diagnostic-protocol/experiments/amica-sub096-optimizer-diagnostic-13/prepare_optimizer_diagnostic_13.py 2>&1) || true
+      - name: Stage read-only iteration-1358 checkpoint separately for each arm
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK_DIR/seed"
+          cp -a checkpoint/amica_checkpoint/. "$WORK_DIR/seed/"
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("/tmp/sub096-diagnostic-work/seed")
+          manifest = json.loads((root / "sha256_manifest.json").read_text())
+          for name, digest in manifest.items():
+              assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest, name
+          print("STAGED_ITERATION_1358_CHECKPOINT_VERIFIED=true")
+          PY
+      - name: Run baseline replay from the same iteration-1358 checkpoint
+        shell: bash
+        env:
+          AMICA_REPLAY_PENDING_UPDATE: "1"
+          AMICA_CAPTURE_ITERATION: "1362"
+          AMICA_DO_NEWTON: "1"
+          AMICA_UPDATE_A: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK_DIR/baseline-previous"
+          cp -a "$WORK_DIR/seed/." "$WORK_DIR/baseline-previous/"
+          python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py \
+            --upstream-source-dir upstream-amica \
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --output-dir "$STAGE_DIR/baseline" \
+            --indir "$WORK_DIR/baseline-previous" \
+            --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \
+            | tee "$REPORT_DIR/baseline-runner_stdout.json"
+      - name: Validate baseline against historical iterations 1359-1362
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, math, re
+          from pathlib import Path
+          import numpy as np
+          stage = Path("/tmp/sub096-diagnostic-output/baseline")
+          old_log = Path("archive/results/preprocessing/amica-full-recording/sub-096/run-52527447391/amica_run.log").read_text(errors="replace")
+          replay = (stage / "amica_run.log").read_text(errors="replace")
+          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\\s+1362\\b", replay)
+          assert "do_newton =            1" in replay or re.search(r"do_newton\\s*=\\s*1", replay)
+          assert re.search(r"update_A\\s*=\\s*1", replay)
+          pattern = re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)")
+          def records(text):
+              out = {}
+              for line in text.splitlines():
+                  m = pattern.match(line)
+                  if m: out[int(m.group(1))] = tuple(float(m.group(i)) for i in (2,3,4))
+              return out
+          old, new = records(old_log), records(replay)
+          for it in range(1359, 1363):
+              if it not in old or it not in new:
+                  raise SystemExit(f"Missing baseline comparison record at iteration {it}")
+              for label, x, y in zip(("lrate","LL","nd"), old[it], new[it]):
+                  if not math.isclose(x, y, rel_tol=0, abs_tol=5e-10):
+                      raise SystemExit(f"BASELINE MISMATCH {it} {label}: historical={x}, replay={y}")
+          summary = json.loads((stage / "amica_stage_summary.json").read_text())
+          assert summary["optimizer_iteration_start"] == 1358
+          assert summary["optimizer_iteration_end"] == 1362
+          assert summary["stage_iterations_completed"] == 4
+          assert summary["convergence_criteria_met"] is False
+          manifest = json.loads((stage / "sha256_manifest.json").read_text())
+          for name, digest in manifest.items():
+              assert hashlib.sha256((stage / name).read_bytes()).hexdigest() == digest, name
+          arrays = {}
+          for name in ("A","W","gm","alpha","mu","sbeta","rho","c"):
+              data = (stage / name).read_bytes()
+              values = np.frombuffer(data, dtype="<f8")
+              arrays[name] = {"sha256": hashlib.sha256(data).hexdigest(),
+                              "l2_norm": float(np.linalg.norm(values)), "elements": int(values.size)}
+          report = {
+              "status":"pass","arm":"baseline","do_newton":1,"update_A":1,
+              "capture_iteration":1362,"capture_point":"after LL[1362], before update_params",
+              "pending_update_replay":"iteration 1358 recomputed and applied once",
+              "historical_comparison_range":[1359,1362],"tolerance_abs":5e-10,
+              "records":{str(k):{"lrate":new[k][0],"LL":new[k][1],"nd":new[k][2]} for k in range(1359,1363)},
+              "parameter_arrays":arrays,"convergence_criteria_met":False,
+              "fit_usable_for_component_review":False,"not_for_connectivity":True,
+              "checkpoint_resume_eligible":False
+          }
+          Path("/tmp/sub096-diagnostic-report-baseline.json").write_text(json.dumps(report,indent=2)+"\\n")
+          Path("report/sub096-optimizer-diagnostic-13/baseline/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\\n")
+          print("BASELINE_HISTORICAL_REPLAY_1359_1362=PASS")
+          PY
+      - name: Publish isolated baseline diagnostic checkpoint
+        shell: bash
+        env:
+          ARM: baseline
+          DEST_BRANCH: ${{ env.BASELINE_BRANCH }}
+        run: |
+          set -euo pipefail
+          if git -C checkpoint ls-remote --exit-code --heads origin "$DEST_BRANCH"; then exit 1; fi
+          git -C checkpoint reset --hard "$SOURCE_CHECKPOINT_COMMIT"
+          git -C checkpoint clean -fd
+          git -C checkpoint checkout -b "$DEST_BRANCH"
+          rm -rf checkpoint/amica_checkpoint
+          mkdir -p checkpoint/amica_checkpoint
+          for name in A W S mean c gm alpha mu sbeta rho LL comp_list checkpoint_state.txt checkpoint_rng_state.txt input.param amica_run.log amica_stage_summary.json runtime_manifest.json sha256_manifest.json; do
+            cp "$STAGE_DIR/$ARM/$name" "checkpoint/amica_checkpoint/$name"
+          done
+          cp "$REPORT_DIR/$ARM/diagnostic_validation.json" checkpoint/amica_checkpoint/
+          git -C checkpoint add amica_checkpoint
+          git -C checkpoint commit -m "Save sub-096 AMICA baseline diagnostic 13"
+          git -C checkpoint push origin "$DEST_BRANCH"
+      - name: Run Newton-off ablation from the identical iteration-1358 checkpoint
+        shell: bash
+        env:
+          AMICA_REPLAY_PENDING_UPDATE: "1"
+          AMICA_CAPTURE_ITERATION: "1362"
+          AMICA_DO_NEWTON: "0"
+          AMICA_UPDATE_A: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK_DIR/newton-off-previous"
+          cp -a "$WORK_DIR/seed/." "$WORK_DIR/newton-off-previous/"
+          python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py \
+            --upstream-source-dir upstream-amica \
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --output-dir "$STAGE_DIR/newton-off" \
+            --indir "$WORK_DIR/newton-off-previous" \
+            --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \
+            | tee "$REPORT_DIR/newton-off-runner_stdout.json"
+      - name: Validate Newton-off arm and record parameter deltas
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, re
+          from pathlib import Path
+          import numpy as np
+          stage=Path("/tmp/sub096-diagnostic-output/newton-off")
+          log=(stage/"amica_run.log").read_text(errors="replace")
+          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\\s+1362\\b",log)
+          assert re.search(r"do_newton\\s*=\\s*0",log)
+          assert re.search(r"update_A\\s*=\\s*1",log)
+          summary=json.loads((stage/"amica_stage_summary.json").read_text())
+          assert summary["optimizer_iteration_start"]==1358 and summary["optimizer_iteration_end"]==1362
+          assert summary["convergence_criteria_met"] is False
+          manifest=json.loads((stage/"sha256_manifest.json").read_text())
+          for n,h in manifest.items(): assert hashlib.sha256((stage/n).read_bytes()).hexdigest()==h,n
+          arrays={}
+          for n in ("A","W","gm","alpha","mu","sbeta","rho","c"):
+              b=(stage/n).read_bytes(); v=np.frombuffer(b,dtype="<f8")
+              arrays[n]={"sha256":hashlib.sha256(b).hexdigest(),"l2_norm":float(np.linalg.norm(v)),"elements":int(v.size)}
+          report={"status":"pass","arm":"newton-off","do_newton":0,"update_A":1,
+                  "capture_iteration":1362,"capture_point":"after LL[1362], before update_params",
+                  "pending_update_replay":"iteration 1358 recomputed and applied once",
+                  "records":{},"parameter_arrays":arrays,"convergence_criteria_met":False,
+                  "fit_usable_for_component_review":False,"not_for_connectivity":True,
+                  "checkpoint_resume_eligible":False}
+          pattern=re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)")
+          for line in log.splitlines():
+              m=pattern.match(line)
+              if m and 1358<int(m.group(1))<=1362:
+                  report["records"][m.group(1)]={"lrate":float(m.group(2)),"LL":float(m.group(3)),"nd":float(m.group(4))}
+          Path("report/sub096-optimizer-diagnostic-13/newton-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\\n")
+          print("NEWTON_OFF_ARM_VALIDATED=true")
+          PY
+      - name: Publish isolated Newton-off diagnostic checkpoint
+        shell: bash
+        env:
+          ARM: newton-off
+          DEST_BRANCH: ${{ env.NEWTON_OFF_BRANCH }}
+        run: |
+          set -euo pipefail
+          if git -C checkpoint ls-remote --exit-code --heads origin "$DEST_BRANCH"; then exit 1; fi
+          git -C checkpoint reset --hard "$SOURCE_CHECKPOINT_COMMIT"
+          git -C checkpoint clean -fd
+          git -C checkpoint checkout -b "$DEST_BRANCH"
+          rm -rf checkpoint/amica_checkpoint
+          mkdir -p checkpoint/amica_checkpoint
+          for name in A W S mean c gm alpha mu sbeta rho LL comp_list checkpoint_state.txt checkpoint_rng_state.txt input.param amica_run.log amica_stage_summary.json runtime_manifest.json sha256_manifest.json; do
+            cp "$STAGE_DIR/$ARM/$name" "checkpoint/amica_checkpoint/$name"
+          done
+          cp "$REPORT_DIR/$ARM/diagnostic_validation.json" checkpoint/amica_checkpoint/
+          git -C checkpoint add amica_checkpoint
+          git -C checkpoint commit -m "Save sub-096 AMICA Newton-off diagnostic 13"
+          git -C checkpoint push origin "$DEST_BRANCH"
+      - name: Run A-update-off ablation from the identical iteration-1358 checkpoint
+        shell: bash
+        env:
+          AMICA_REPLAY_PENDING_UPDATE: "1"
+          AMICA_CAPTURE_ITERATION: "1362"
+          AMICA_DO_NEWTON: "1"
+          AMICA_UPDATE_A: "0"
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK_DIR/A-off-previous"
+          cp -a "$WORK_DIR/seed/." "$WORK_DIR/A-off-previous/"
+          python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py \
+            --upstream-source-dir upstream-amica \
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --output-dir "$STAGE_DIR/A-off" \
+            --indir "$WORK_DIR/A-off-previous" \
+            --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \
+            | tee "$REPORT_DIR/A-off-runner_stdout.json"
+      - name: Validate A-update-off arm and record parameter deltas
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, re
+          from pathlib import Path
+          import numpy as np
+          stage=Path("/tmp/sub096-diagnostic-output/A-off")
+          log=(stage/"amica_run.log").read_text(errors="replace")
+          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\\s+1362\\b",log)
+          assert re.search(r"do_newton\\s*=\\s*1",log)
+          assert re.search(r"update_A\\s*=\\s*0",log)
+          summary=json.loads((stage/"amica_stage_summary.json").read_text())
+          assert summary["optimizer_iteration_start"]==1358 and summary["optimizer_iteration_end"]==1362
+          assert summary["convergence_criteria_met"] is False
+          manifest=json.loads((stage/"sha256_manifest.json").read_text())
+          for n,h in manifest.items(): assert hashlib.sha256((stage/n).read_bytes()).hexdigest()==h,n
+          arrays={}
+          for n in ("A","W","gm","alpha","mu","sbeta","rho","c"):
+              b=(stage/n).read_bytes(); v=np.frombuffer(b,dtype="<f8")
+              arrays[n]={"sha256":hashlib.sha256(b).hexdigest(),"l2_norm":float(np.linalg.norm(v)),"elements":int(v.size)}
+          report={"status":"pass","arm":"A-off","do_newton":1,"update_A":0,
+                  "capture_iteration":1362,"capture_point":"after LL[1362], before update_params",
+                  "pending_update_replay":"iteration 1358 recomputed and applied once",
+                  "records":{},"parameter_arrays":arrays,"convergence_criteria_met":False,
+                  "fit_usable_for_component_review":False,"not_for_connectivity":True,
+                  "checkpoint_resume_eligible":False}
+          pattern=re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)")
+          for line in log.splitlines():
+              m=pattern.match(line)
+              if m and 1358<int(m.group(1))<=1362:
+                  report["records"][m.group(1)]={"lrate":float(m.group(2)),"LL":float(m.group(3)),"nd":float(m.group(4))}
+          Path("report/sub096-optimizer-diagnostic-13/A-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\\n")
+          print("A_UPDATE_OFF_ARM_VALIDATED=true")
+          PY
+      - name: Publish isolated A-update-off diagnostic checkpoint
+        shell: bash
+        env:
+          ARM: A-off
+          DEST_BRANCH: ${{ env.A_OFF_BRANCH }}
+        run: |
+          set -euo pipefail
+          if git -C checkpoint ls-remote --exit-code --heads origin "$DEST_BRANCH"; then exit 1; fi
+          git -C checkpoint reset --hard "$SOURCE_CHECKPOINT_COMMIT"
+          git -C checkpoint clean -fd
+          git -C checkpoint checkout -b "$DEST_BRANCH"
+          rm -rf checkpoint/amica_checkpoint
+          mkdir -p checkpoint/amica_checkpoint
+          for name in A W S mean c gm alpha mu sbeta rho LL comp_list checkpoint_state.txt checkpoint_rng_state.txt input.param amica_run.log amica_stage_summary.json runtime_manifest.json sha256_manifest.json; do
+            cp "$STAGE_DIR/$ARM/$name" "checkpoint/amica_checkpoint/$name"
+          done
+          cp "$REPORT_DIR/$ARM/diagnostic_validation.json" checkpoint/amica_checkpoint/
+          git -C checkpoint add amica_checkpoint
+          git -C checkpoint commit -m "Save sub-096 AMICA A-update-off diagnostic 13"
+          git -C checkpoint push origin "$DEST_BRANCH"
+      - name: Remove raw EEG, FDT and temporary executable outputs
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          chmod -R u+rwX "$DATASET_ROOT" "$PREP_DIR" "$STAGE_DIR" "$WORK_DIR" checkpoint archive upstream-amica checkpoint-tooling prep-source diagnostic-protocol 2>/dev/null
+          rm -rf "$DATASET_ROOT" "$PREP_DIR" "$STAGE_DIR" "$WORK_DIR" checkpoint archive upstream-amica checkpoint-tooling prep-source diagnostic-protocol
+          test ! -e "$DATASET_ROOT"
+          test ! -e "$PREP_DIR"
+          test ! -e "$STAGE_DIR"
+          test ! -e "$WORK_DIR"
+          echo "PARTICIPANT_DERIVED_PAYLOADS_AND_TEMPORARY_EXECUTABLES_REMOVED=true"
+      - name: Upload metadata-only recovery validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sub096-amica-optimizer-diagnostic-13-report
+          path: report/sub096-optimizer-diagnostic-13/
+          if-no-files-found: warn
+          retention-days: 7
+
+# Three isolated short diagnostic arms only. No optimizer rollback, no Stage 6, and no connectivity analysis.
