@@ -29,6 +29,15 @@ jobs:
           if not queue.is_file():
               raise SystemExit(f"Authoritative queue not found: {queue}")
           out_dir.mkdir(parents=True, exist_ok=True)
+          # Once the staged 16-series forms exist, never regenerate over reviewer-entered data.
+          required = [
+              out_dir / "HUMAN_ADJUDICATION_FORM16.tsv",
+              out_dir / "ROUND2_MASKED_REVIEW16.tsv",
+              out_dir / "HUMAN_ADJUDICATION_PROTOCOL16.md",
+          ]
+          if all(path.is_file() for path in required):
+              print("STAGED_FORMS_ALREADY_EXIST; preserving all reviewer entries.")
+              raise SystemExit(0)
 
           with queue.open("r", encoding="utf-8-sig", newline="") as f:
               reader = csv.DictReader(f, delimiter="\t")
