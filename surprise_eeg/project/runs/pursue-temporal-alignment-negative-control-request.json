@@ -1,7 +1,7 @@
 {
   "experiment_name": "PURSUE within-block circular-shift temporal-alignment negative control 20",
-  "mode": "smoke",
-  "replicates": 2,
+  "mode": "benchmark",
+  "replicates": 10,
   "seed": 20261231,
-  "request_nonce": "branch-gated-runner-20261231"
+  "request_nonce": "full-cohort-benchmark-10-reps-20261231"
 }
