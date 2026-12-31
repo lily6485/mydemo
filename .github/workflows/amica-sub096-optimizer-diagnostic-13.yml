@@ -361,8 +361,9 @@ jobs:
           pattern=re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           for line in log.splitlines():
               m=pattern.match(line)
-              if m and 1358<int(m.group(1))<=1362:
+              if m and 1358<=int(m.group(1))<=1362:
                   report["records"][m.group(1)]={"lrate":float(m.group(2)),"LL":float(m.group(3)),"nd":float(m.group(4))}
+          assert set(report["records"]) == {str(i) for i in range(1358,1363)}
           Path("report/sub096-optimizer-diagnostic-13/newton-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\n")
           print("NEWTON_OFF_ARM_VALIDATED=true")
           PY
