@@ -1,4 +1,4 @@
-name: PURSUE 40-trial circular-shift null simulation (2000 replicates)
+name: PURSUE 40-trial circular-shift null simulation (2000 replicates) 20
 
 on:
   push:
@@ -128,7 +128,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/pursue_circular_shift/
-          key: pursue-circular-shift-${{ github.run_id }}
+          key: pursue-circular-shift-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Validate every replicate, model and output file
         shell: bash
         run: |
