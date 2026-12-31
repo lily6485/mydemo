@@ -280,6 +280,32 @@ jobs:
               "                raise ValueError(\"Legacy AMICA checkpoint is neither a verified non-converged max-iteration checkpoint nor a supported false-positive convergence stop\")",
           ]) + "\n"
           code = code[:legacy_start] + legacy_replacement + code[legacy_end:]
+          boundary_start = code.index("    legacy_convergence_exit = (", code.index("def reconcile_legacy_terminal_iteration("))
+          boundary_if = "    if not legacy_convergence_exit:"
+          boundary_end = code.index(boundary_if, boundary_start) + len(boundary_if)
+          boundary_replacement = "\n".join([
+              "    legacy_convergence_exit = (",
+              "        patch_profile in {\"legacy\", \"legacy_counter_migrated\"}",
+              "        and converged",
+              "        and stop_reason in {\"likelihood_increment_threshold\", \"gradient_norm_threshold\"}",
+              "        and saved_completed == completed - 1",
+              "        and int(last_iteration[\"iteration\"]) == completed",
+              "        and math.isclose(float(last_iteration[\"log_likelihood\"]), final_log_likelihood, rel_tol=1e-8, abs_tol=1e-10)",
+              "    )",
+              "    diagnostic_capture_exit = (",
+              "        patch_profile == \"legacy\"",
+              "        and os.environ.get(\"AMICA_CAPTURE_ITERATION\") == str(completed)",
+              "        and not converged",
+              "        and stop_reason == \"max_iter_or_unknown_exit\"",
+              "        and saved_completed == completed - 1",
+              "        and int(last_iteration[\"iteration\"]) == completed",
+              "        and math.isclose(float(last_iteration[\"log_likelihood\"]), final_log_likelihood, rel_tol=1e-8, abs_tol=1e-10)",
+              "    )",
+              "    if not (legacy_convergence_exit or diagnostic_capture_exit):"
+          ])
+          code = code[:boundary_start] + boundary_replacement + code[boundary_end:]
+          if "diagnostic_capture_exit" not in code:
+              raise SystemExit("Diagnostic capture boundary reconciliation was not installed")
           runner.write_text(code)
           import py_compile
           py_compile.compile(str(helper), doraise=True)
