@@ -110,7 +110,7 @@ jobs:
             *) echo "Unsupported ubuntu26 runner image version: ${ImageVersion:-unset}"; exit 1 ;;
           esac
           mpifort --version | head -n 1
-          for package in gfortran libopenblas0-pthread libopenmpi40 binutils; do
+          for package in gfortran libopenblas0-pthread libopenmpi40 binutils-x86-64-linux-gnu; do
             dpkg-query -W -f='${Package}=${Version}\n' "$package"
           done
           command -v nm
