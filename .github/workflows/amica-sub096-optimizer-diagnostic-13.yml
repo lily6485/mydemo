@@ -111,22 +111,12 @@ jobs:
           APT_SNAPSHOT_OPTS=(-o Dir::Etc::sourcelist=/tmp/amica-repro-snapshot.sources -o Dir::Etc::sourceparts=- -o Dir::State::lists=/tmp/amica-apt-lists -o APT::Get::List-Cleanup=0)
           sudo apt-get "${APT_SNAPSHOT_OPTS[@]}" update
           echo "APT_INDEX_UPDATE_COMPLETED=true"
-          echo "APT_CACHE_QUERY_BINUTILS_BEGIN"
-          sudo apt-cache -o Dir::State::lists=/tmp/amica-apt-lists madison binutils
-          echo "APT_CACHE_QUERY_BINUTILS_COMPLETED=true"
-          echo "APT_CACHE_QUERY_BINUTILS_X86_BEGIN"
-          sudo apt-cache -o Dir::State::lists=/tmp/amica-apt-lists madison binutils-x86-64-linux-gnu
-          echo "APT_CACHE_QUERY_BINUTILS_X86_COMPLETED=true"
-          echo "APT_CACHE_QUERY_LIBBINUTILS_BEGIN"
-          sudo apt-cache -o Dir::State::lists=/tmp/amica-apt-lists madison libbinutils
-          echo "APT_CACHE_QUERY_LIBBINUTILS_COMPLETED=true"
-          echo "APT_CACHE_QUERY_BINUTILS_COMMON_BEGIN"
-          sudo apt-cache -o Dir::State::lists=/tmp/amica-apt-lists madison binutils-common
-          echo "APT_CACHE_QUERY_BINUTILS_COMMON_COMPLETED=true"
-          sudo apt-cache -o Dir::State::lists=/tmp/amica-apt-lists madison binutils | grep -F '2.46-3ubuntu2.1'
-          sudo apt-cache -o Dir::State::lists=/tmp/amica-apt-lists madison binutils-x86-64-linux-gnu | grep -F '2.46-3ubuntu2.1'
-          sudo apt-cache -o Dir::State::lists=/tmp/amica-apt-lists madison libbinutils | grep -F '2.46-3ubuntu2.1'
-          sudo apt-cache -o Dir::State::lists=/tmp/amica-apt-lists madison binutils-common | grep -F '2.46-3ubuntu2.1'
+          # Let APT itself resolve the exact pinned versions. Avoid a separate
+          # apt-cache/grep preflight whose cache view can differ from apt-get's
+          # resolver and whose empty grep match obscures the actual failure.
+          echo "APT_PINNED_DEPENDENCY_SIMULATION_BEGIN"
+          sudo apt-get "${APT_SNAPSHOT_OPTS[@]}" --simulate install --allow-downgrades git-annex gfortran=4:15.2.0-5ubuntu1 libopenblas0-pthread=0.3.32+ds-5 libopenblas-pthread-dev=0.3.32+ds-5 libopenmpi40=5.0.10-1 libopenmpi-dev openmpi-bin binutils=2.46-3ubuntu2.1 binutils-common=2.46-3ubuntu2.1 binutils-x86-64-linux-gnu=2.46-3ubuntu2.1 libbinutils=2.46-3ubuntu2.1
+          echo "APT_PINNED_DEPENDENCY_SIMULATION_COMPLETED=true"
           sudo apt-get "${APT_SNAPSHOT_OPTS[@]}" install --allow-downgrades -y git-annex gfortran=4:15.2.0-5ubuntu1 libopenblas0-pthread=0.3.32+ds-5 libopenblas-pthread-dev=0.3.32+ds-5 libopenmpi40=5.0.10-1 libopenmpi-dev openmpi-bin binutils=2.46-3ubuntu2.1 binutils-common=2.46-3ubuntu2.1 binutils-x86-64-linux-gnu=2.46-3ubuntu2.1 libbinutils=2.46-3ubuntu2.1
           python -m pip install --upgrade pip==26.3.1
           python -m pip install numpy==2.4.6 scipy==1.17.1 datalad==1.8.0 mne==1.13.2 pymatreader==1.3.2
