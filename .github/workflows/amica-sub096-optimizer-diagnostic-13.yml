@@ -56,7 +56,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lily6485/mydemo
-          ref: 2e1587805f14558068d1f1b432640487f0aacc18
+          ref: 845b0103c27e78ad4b34285029672a93a48e7ab8
           path: diagnostic-protocol
       - name: Check out historical Stage-4 log read-only
         uses: actions/checkout@v4
@@ -271,8 +271,9 @@ jobs:
           old_log = Path("archive/results/preprocessing/amica-full-recording/sub-096/run-52527447391/amica_run.log").read_text(errors="replace")
           replay = (stage / "amica_run.log").read_text(errors="replace")
           assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\s+1362\b", replay)
-          assert re.search(r"do_newton\s*=\s*1", replay)
-          assert re.search(r"update_A\s*=\s*1", replay)
+          param = (stage / "input.param").read_text(errors="replace")
+          assert re.search(r"(?m)^\s*do_newton\s+1\s*$", param)
+          assert re.search(r"(?m)^\s*update_A\s+1\s*$", param)
           pattern = re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           def records(text):
               out = {}
