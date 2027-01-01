@@ -496,7 +496,8 @@ jobs:
                       nums = re.findall(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[Ee][-+]?\d+)?", text)
                       iters = [int(x) for x in re.findall(r"(?i)(?:iter(?:ation)?\s*[=:]?\s*)(\d+)", text)]
                       ll_report[side] = {
-                          "path": str(path.resolve()), "bytes": len(data),
+                          "source_path": ("/tmp/sub096-diagnostic-work/A-off-previous/LL" if side == "before" else "/tmp/sub096-diagnostic-output/A-off/LL"),
+                          "preserved_path": str(path.resolve()), "bytes": len(data),
                           "record_count_nonempty_lines": sum(bool(line.strip()) for line in lines),
                           "physical_line_count": len(lines), "numeric_token_count": len(nums),
                           "detected_iteration_count": len(iters),
