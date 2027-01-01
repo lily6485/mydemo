@@ -27,10 +27,6 @@ def patch_helper() -> None:
     text = HELPER.read_text(encoding="utf-8")
     if "import os\n" not in text:
         text = replace_once(text, "import argparse\n", "import argparse\nimport os\n", "helper os import")
-    text = replace_once(
-        text, "iter = resume_iter + 1", "iter = resume_iter",
-        "re-evaluate checkpoint boundary likelihood and apply its pending update",
-    )
     start = text.index("def patch_rng_restore_at_optimizer_boundary(")
     end = text.index("\ndef patch_source(", start)
     function = chr(10).join([
@@ -38,6 +34,16 @@ def patch_helper() -> None:
         "    \"\"\"Restore the saved RNG and capture the requested likelihood before update.\"\"\"",
         "    source_path = source_dir / \"amica17.f90\"",
         "    source = source_path.read_text(encoding=\"utf-8\")",
+        "    source = replace_once(source, \"iter = resume_iter + 1\", \"iter = resume_iter\",",
+        "                          \"re-evaluate checkpoint boundary likelihood and apply its pending update\")",
+        "    source = replace_once(source, \"         if (use_grad_norm) then\\n             if (ndtmpsum .le. min_nd) then\",",
+        "                          \"         if (use_grad_norm .and. update_A) then\\n             if (ndtmpsum .le. min_nd) then\",",
+        "                          \"avoid false convergence when A is frozen; ndtmpsum is only computed when update_A is enabled\")",
+        "    source = replace_once(source, \"if ((lrate .le. minlrate) .or. (ndtmpsum .le. min_nd)) then\",",
+        "                          \"if ((lrate .le. minlrate) .or. (update_A .and. (ndtmpsum .le. min_nd))) then\",",
+        "                          \"do not use the A-gradient norm as a stop condition when A is frozen\")",
+        "    print(\"DIAGNOSTIC_A_FROZEN_GRAD_NORM_GUARD_PATCHED=true\")",
+        "    print(\"DIAGNOSTIC_A_FROZEN_DECREASE_GUARD_PATCHED=true\")",
         "    if source.count(\"call restore_checkpoint_rng\") != 1:",
         "        raise ValueError(\"Source is already runtime-patched or lacks the original RNG restore call\")",
         "    anchor = chr(10).join([",
@@ -59,25 +65,64 @@ def patch_helper() -> None:
         "            raise ValueError(\"AMICA_CAPTURE_ITERATION must be positive\")",
         "        capture_anchor = \"   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\" + chr(10)",
         "        capture_code = (",
-        "            \"   if (myrank == 0) then\" + chr(10)",
-        "            + \"      print *, 'DIAGNOSTIC_CAPTURE_CHECK_ITERATION ', iter\" + chr(10)",
-        "            + \"      write(20,*) 'DIAGNOSTIC_CAPTURE_CHECK_ITERATION ', iter\" + chr(10)",
+        "            \"   if (seg_rank == 0) then\" + chr(10)",
+        "            + \"      if (myrank == 0) print *, 'DIAGNOSTIC_CAPTURE_CHECK_ITERATION ', iter\" + chr(10)",
+        
         "            + f\"      if (iter == {capture_iter}) then\" + chr(10)",
         "            + \"         leave = .true.\" + chr(10)",
-        "            + \"         print *, 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\" + chr(10)",
-        "            + \"         write(20,*) 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\" + chr(10)",
-        "            + \"         open(unit=97,file='diagnostic_capture_marker.txt',status='replace',action='write')\" + chr(10)",
-        "            + \"         write(97,*) 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\" + chr(10)",
-        "            + \"         close(97)\" + chr(10)",
-        "            + \"         call flush(6)\" + chr(10)",
-        "            + \"         call flush(20)\" + chr(10)",
+        "            + \"         if (myrank == 0) then\" + chr(10)",
+        "            + \"            print *, 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\" + chr(10)",
+        "            + \"            write(20,*) 'DIAGNOSTIC_CAPTURE_CHECK_ITERATION ', iter\" + chr(10)",
+        "            + \"            write(20,*) 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\" + chr(10)",
+        "            + \"            open(unit=97,file='diagnostic_capture_marker.txt',status='replace',action='write')\" + chr(10)",
+        "            + \"            write(97,*) 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\" + chr(10)",
+        "            + \"            close(97)\" + chr(10)",
+        "            + \"            call flush(6)\" + chr(10)",
+        "            + \"            call flush(20)\" + chr(10)",
+        "            + \"         end if\" + chr(10)",
         "            + \"      end if\" + chr(10)",
         "            + \"   end if\" + chr(10) + capture_anchor",
         "        )",
         "        source = replace_once(source, capture_anchor, capture_code,",
         "                              \"diagnostic capture after likelihood and before parameter update\")",
-        "    source_path.write_text(source, encoding=\"utf-8\")"
+        "    trace_declarations = \"double precision :: diagnostic_lrate_before_check\\ninteger :: diagnostic_numdecs_before_check\\nlogical :: diagnostic_decrease_event\\n\"",
+        "    source = replace_once(source, \"implicit none\\nintrinsic count\", \"implicit none\\n\" + trace_declarations + \"intrinsic count\", \"optimizer trace declarations\")",
+        "    trace_event_start = \"diagnostic_lrate_before_check = lrate\\n         diagnostic_numdecs_before_check = numdecs\\n         diagnostic_decrease_event = .false.\\n         if (LL(iter) < LL(iter-1)) then\"",
+        "    source = replace_once(source, \"         if (LL(iter) < LL(iter-1)) then\", trace_event_start, \"optimizer LL decision trace state\")",
+        "    source = replace_once(source, \"            print *, 'Likelihood decreasing!';  call flush(6)\", \"            print *, 'Likelihood decreasing!';  call flush(6)\\n            diagnostic_decrease_event = .true.\", \"optimizer LL decrease event flag\")",
+        "    trace_event_log = chr(10).join([",
+        "        \"         if (myrank == 0) then\",",
+        "        \"            open(unit=98,file='optimizer_control_trace.txt',status='unknown',position='append')\",",
+        "        \"            if (update_A) then\",",
+        "        \"               write(98,*) 'LL_CHECK', iter, LL(iter-1), LL(iter), diagnostic_lrate_before_check, lrate, diagnostic_numdecs_before_check, numdecs, diagnostic_decrease_event, leave, startover, ndtmpsum\",",
+        "        \"            else\",",
+        "        \"               write(98,*) 'LL_CHECK', iter, LL(iter-1), LL(iter), diagnostic_lrate_before_check, lrate, diagnostic_numdecs_before_check, numdecs, diagnostic_decrease_event, leave, startover, -1.0d0\",",
+        "        \"            end if\",",
+        "        \"            close(98)\",",
+        "        \"         end if\",",
+        "        \"      if (do_newton .and. (iter == newt_start)) then\",",
+        "    ])",
+        "    source = replace_once(source, \"      if (do_newton .and. (iter == newt_start)) then\", trace_event_log, \"optimizer LL decision trace output\")",
+        "    trace_update_block = \"      block\\n      double precision, allocatable :: trace_A(:,:), trace_W(:,:,:), trace_gm(:)\\n      double precision, allocatable :: trace_alpha(:,:), trace_mu(:,:), trace_sbeta(:,:), trace_rho(:,:), trace_c(:,:)\\n      double precision :: trace_lrate_before_update\\n      allocate(trace_A, source=A)\\n      allocate(trace_W, source=W)\\n      allocate(trace_gm, source=gm)\\n      allocate(trace_alpha, source=alpha)\\n      allocate(trace_mu, source=mu)\\n      allocate(trace_sbeta, source=sbeta)\\n      allocate(trace_rho, source=rho)\\n      allocate(trace_c, source=c)\\n      trace_lrate_before_update = lrate\\n      call update_params\\n      if (seg_rank == 0) then\\n         open(unit=99,file='optimizer_parameter_update_trace.txt',status='unknown',position='append')\\n         write(99,*) 'PARAM_UPDATE', iter, do_newton, update_A, trace_lrate_before_update, lrate, &\\n              sqrt(sum(trace_A*trace_A)), sqrt(sum(A*A)), sqrt(sum((A-trace_A)*(A-trace_A))), &\\n              sqrt(sum(trace_W*trace_W)), sqrt(sum(W*W)), sqrt(sum((W-trace_W)*(W-trace_W))), &\\n              sqrt(sum(trace_gm*trace_gm)), sqrt(sum(gm*gm)), sqrt(sum((gm-trace_gm)*(gm-trace_gm))), &\\n              sqrt(sum(trace_alpha*trace_alpha)), sqrt(sum(alpha*alpha)), sqrt(sum((alpha-trace_alpha)*(alpha-trace_alpha))), &\\n              sqrt(sum(trace_mu*trace_mu)), sqrt(sum(mu*mu)), sqrt(sum((mu-trace_mu)*(mu-trace_mu))), &\\n              sqrt(sum(trace_sbeta*trace_sbeta)), sqrt(sum(sbeta*sbeta)), sqrt(sum((sbeta-trace_sbeta)*(sbeta-trace_sbeta))), &\\n              sqrt(sum(trace_rho*trace_rho)), sqrt(sum(rho*rho)), sqrt(sum((rho-trace_rho)*(rho-trace_rho))), &\\n              sqrt(sum(trace_c*trace_c)), sqrt(sum(c*c)), sqrt(sum((c-trace_c)*(c-trace_c)))\\n         close(99)\\n      end if\\n      end block\"",
+        "    source = replace_once(source, \"      call update_params\\n\", trace_update_block + \"\\n\", \"optimizer parameter update trace\")",
+        "    print(\"DIAGNOSTIC_OPTIMIZER_CONTROL_TRACE_PATCHED=true\")",
+        "    print(\"DIAGNOSTIC_PARAMETER_UPDATE_TRACE_PATCHED=true\")",
+        "    source_path.write_text(source, encoding=\"utf-8\")",
+        "    verified = source_path.read_text(encoding=\"utf-8\")",
+        "    required = (",
+        "        \"DIAGNOSTIC_CAPTURE_CHECK_ITERATION\",",
+        "        \"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration \",",
+        "        \"diagnostic_capture_marker.txt\",",
+        "        \"optimizer_control_trace.txt\",",
+        "        \"optimizer_parameter_update_trace.txt\",",
+        "        f\"if (iter == {capture_iter}) then\",",
+        "    )",
+        "    missing = [token for token in required if token not in verified]",
+        "    if missing:",
+        "        raise RuntimeError(f\"Runtime capture patch did not persist in amica17.f90: {missing}\")"
     ]) + chr(10)
+    text = text[:start] + function + text[end:]
+    HELPER.write_text(text, encoding="utf-8")
 
 
 def patch_runner() -> None:
@@ -121,6 +166,52 @@ def patch_runner() -> None:
 """
     text = replace_once(text, old_source_guard, new_source_guard,
                         "diagnostic-only main loop source fingerprint allowance")
+
+    old_capture_call = """    patch_rng_restore_at_optimizer_boundary(patched_source)
+    terminal_iteration_checkpoint_fix_applied = patch_profile == "legacy_counter_migrated"
+"""
+    new_capture_call = """    patch_rng_restore_at_optimizer_boundary(patched_source)
+    capture_iter = os.environ.get("AMICA_CAPTURE_ITERATION")
+    runtime_text = (patched_source / "amica17.f90").read_text(encoding="utf-8")
+    required_capture_tokens = (
+        "DIAGNOSTIC_CAPTURE_CHECK_ITERATION",
+        "DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ",
+        "diagnostic_capture_marker.txt",
+        "optimizer_control_trace.txt",
+        "optimizer_parameter_update_trace.txt",
+        f"if (iter == {capture_iter}) then",
+    )
+    missing_capture_tokens = [token for token in required_capture_tokens if token not in runtime_text]
+    if missing_capture_tokens:
+        raise RuntimeError(f"AMICA runtime source lacks capture patch: {missing_capture_tokens}")
+    if sha256(patched_source / "amica17.f90") == patched_source_hashes.get("amica17.f90"):
+        raise RuntimeError("AMICA capture patch did not change the compiled Fortran source fingerprint")
+    print("DIAGNOSTIC_RUNTIME_SOURCE_CAPTURE_PATCH_VERIFIED=true", flush=True)
+    terminal_iteration_checkpoint_fix_applied = patch_profile == "legacy_counter_migrated"
+"""
+    text = replace_once(text, old_capture_call, new_capture_call,
+                        "runtime capture source and fingerprint verification")
+
+    old_compile = """    build_info = compile_checkpoint_binary(patched_source, binary, args.compiler, env)
+    print(f"AMICA_CHECKPOINT_PATCH_PROFILE={patch_profile}", flush=True)
+"""
+    new_compile = """    build_info = compile_checkpoint_binary(patched_source, binary, args.compiler, env)
+    binary_bytes = binary.read_bytes()
+    required_binary_tokens = (
+        b"DIAGNOSTIC_CAPTURE_CHECK_ITERATION",
+        b"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ",
+        b"diagnostic_capture_marker.txt",
+        b"optimizer_control_trace.txt",
+        b"optimizer_parameter_update_trace.txt",
+    )
+    missing_binary_tokens = [token.decode("ascii") for token in required_binary_tokens if token not in binary_bytes]
+    if missing_binary_tokens:
+        raise RuntimeError(f"Compiled AMICA binary lacks runtime capture strings: {missing_binary_tokens}")
+    print("DIAGNOSTIC_COMPILED_BINARY_CAPTURE_PATCH_VERIFIED=true", flush=True)
+    print(f"AMICA_CHECKPOINT_PATCH_PROFILE={patch_profile}", flush=True)
+"""
+    text = replace_once(text, old_compile, new_compile,
+                        "compiled binary capture-string verification")
 
     old_guard = """    if not legacy_convergence_exit:
         raise ValueError(
