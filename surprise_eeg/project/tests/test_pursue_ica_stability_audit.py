@@ -1,0 +1,49 @@
+import numpy as np
+
+from scripts.run_pursue_ica_stability_audit import map_correlations
+
+
+def test_map_correlations_is_sign_invariant_after_absolute_matching():
+    maps = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    flipped = maps.copy()
+    flipped[:, 1] *= -1
+    corr = map_correlations(maps, flipped)
+    assert corr.shape == (3, 3)
+    assert np.allclose(np.abs(np.diag(corr)), 1.0)
+
+
+def test_map_correlations_returns_finite_values_for_nonzero_maps():
+    a = np.array([[1.0, 1.0], [0.0, 2.0], [0.0, 0.0]])
+    b = np.array([[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]])
+    corr = map_correlations(a, b)
+    assert corr.shape == (2, 2)
+    assert np.isfinite(corr).all()
+
+
+
+def test_validate_component_maps_checks_rank_and_channel_dimensions():
+    from scripts.run_pursue_ica_stability_audit import validate_component_maps
+
+    maps = np.eye(3)
+    checked = validate_component_maps(maps, ["F3", "Cz", "Pz"], 3, "sub-1", 1)
+    assert checked.shape == (3, 3)
+
+
+def test_validate_component_maps_rejects_nonfinite_and_zero_maps():
+    import pytest
+    from scripts.run_pursue_ica_stability_audit import validate_component_maps
+
+    with pytest.raises(ValueError, match="non-finite"):
+        validate_component_maps(np.array([[1.0, np.nan], [0.0, 1.0]]),
+                                ["F3", "Cz"], 2, "sub-1", 1)
+    with pytest.raises(ValueError, match="zero-norm"):
+        validate_component_maps(np.array([[1.0, 0.0], [0.0, 0.0]]),
+                                ["F3", "Cz"], 2, "sub-1", 1)
+
+
+def test_validate_component_maps_rejects_rank_mismatch():
+    import pytest
+    from scripts.run_pursue_ica_stability_audit import validate_component_maps
+
+    with pytest.raises(ValueError, match="shape"):
+        validate_component_maps(np.eye(2), ["F3", "Cz"], 3, "sub-1", 1)
