@@ -185,10 +185,13 @@ def main() -> None:
     ap.add_argument("--output-dir", type=Path, required=True)
     ap.add_argument("--replicates", type=int, default=2000)
     ap.add_argument("--seed", type=int, default=20261231)
+    ap.add_argument("--replicate-start", type=int, default=1, help="Global 1-based replicate index for this shard")
     ap.add_argument("--smoke", action="store_true", help="Run 2 replicates and first 2 subjects only")
     args = ap.parse_args()
     if args.replicates < 2:
         raise ValueError("--replicates must be >= 2")
+    if args.replicate_start < 1:
+        raise ValueError("--replicate-start must be >= 1")
     args.output_dir.mkdir(parents=True, exist_ok=True)
     data = load_analysis_table(args.results_dir)
     if args.smoke:
@@ -223,7 +226,8 @@ def main() -> None:
         print(f"Observed LOSO complete: {family_name}", flush=True)
 
     for rep in range(args.replicates):
-        print(f"shift replicate {rep + 1}/{args.replicates}", flush=True)
+        global_replicate = args.replicate_start + rep
+        print(f"shift replicate {global_replicate} (shard {rep + 1}/{args.replicates})", flush=True)
         for family_name, spec in FAMILIES.items():
             baseline = spec["baseline"]
             candidates = [m for m in spec["models"] if m != baseline]
@@ -246,7 +250,7 @@ def main() -> None:
             for candidate, outcomes in scores.items():
                 for outcome in OUTCOMES:
                     null_rows.append({
-                        "replicate": rep + 1, "family": family_name,
+                        "replicate": global_replicate, "family": family_name,
                         "candidate": candidate, "outcome": outcome,
                         "shifted_delta_mse": outcomes[outcome],
                         "n_valid_subjects": outcomes[f"n_valid_subjects_{outcome}"],
@@ -309,6 +313,8 @@ def main() -> None:
         "n_subjects": int(data.subject.nunique()),
         "n_trials": int(len(data)),
         "replicates": args.replicates,
+        "replicate_start": args.replicate_start,
+        "replicate_end": args.replicate_start + args.replicates - 1,
         "seed": args.seed,
         "offset_rule": "independent non-zero integer offset 1..39 for every participant x block x non-baseline candidate x replicate",
         "fixed": ["EEG outcome", "target/category nuisance", "RT", "trial/block/participant membership", "family baseline predictor"],
