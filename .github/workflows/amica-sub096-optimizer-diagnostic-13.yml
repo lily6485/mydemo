@@ -97,7 +97,7 @@ jobs:
           sudo tee /etc/apt/sources.list.d/amica-repro-snapshot.sources >/dev/null <<'EOF'
           Types: deb
           URIs: https://snapshot.ubuntu.com/ubuntu/20261214T000000Z
-          Suites: resolute
+          Suites: resolute resolute-updates resolute-security
           Components: main universe
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
           EOF
