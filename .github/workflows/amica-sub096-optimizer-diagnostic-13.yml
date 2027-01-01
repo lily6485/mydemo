@@ -202,7 +202,7 @@ jobs:
           if completed != "1358":
               raise SystemExit(f"Unexpected checkpoint completed_iter: {completed}")
           print("IMMUTABLE_ITERATION_1358_CHECKPOINT_VERIFIED=true")
-          print("THREE_DESTINATION_BRANCHES_ABSENT=true")
+          print("ITERATION_1358_SOURCE_CHECKPOINT_VERIFIED=true")
           PY
       - name: Verify historical Stage-4 log is present
         shell: bash
