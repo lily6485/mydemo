@@ -147,7 +147,7 @@ def patch_runner() -> None:
     missing_capture_tokens = [token for token in required_capture_tokens if token not in runtime_text]
     if missing_capture_tokens:
         raise RuntimeError(f"AMICA runtime source lacks capture patch: {missing_capture_tokens}")
-    if runtime_source_hashes.get("amica17.f90") == patched_source_hashes.get("amica17.f90"):
+    if sha256(patched_source / "amica17.f90") == patched_source_hashes.get("amica17.f90"):
         raise RuntimeError("AMICA capture patch did not change the compiled Fortran source fingerprint")
     print("DIAGNOSTIC_RUNTIME_SOURCE_CAPTURE_PATCH_VERIFIED=true", flush=True)
     terminal_iteration_checkpoint_fix_applied = patch_profile == "legacy_counter_migrated"
