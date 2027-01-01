@@ -81,9 +81,9 @@ def test_merge_accepts_runner_float_jitter_and_averages_observed(tmp_path, monke
     _write_shard(inputs / "shard-a", 1, 2, 101)
     _write_shard(inputs / "shard-b", 3, 2, 102)
     observed_path = inputs / "shard-b" / merger.FILES["observed"]
-    observed = pd.read_csv(observed_path, sep="\\t")
+    observed = pd.read_csv(observed_path, sep="\t")
     observed["observed_delta_mse"] += 1e-10
-    observed.to_csv(observed_path, sep="\\t", index=False)
+    observed.to_csv(observed_path, sep="\t", index=False)
 
     output = tmp_path / "output"
     monkeypatch.setattr(sys, "argv", [
@@ -92,7 +92,7 @@ def test_merge_accepts_runner_float_jitter_and_averages_observed(tmp_path, monke
     ])
     merger.main()
 
-    merged = pd.read_csv(output / merger.FILES["observed"], sep="\\t")
+    merged = pd.read_csv(output / merger.FILES["observed"], sep="\t")
     report = json.loads((output / merger.FILES["report"]).read_text())
     assert merged.observed_delta_mse.iloc[0] == pytest.approx(5e-11, abs=1e-15)
     assert report["merge_validation"]["observed_loso_atol"] == 1e-8
