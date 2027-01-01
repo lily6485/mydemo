@@ -115,9 +115,9 @@ jobs:
           # apt-cache/grep preflight whose cache view can differ from apt-get's
           # resolver and whose empty grep match obscures the actual failure.
           echo "APT_PINNED_DEPENDENCY_SIMULATION_BEGIN"
-          sudo apt-get "${APT_SNAPSHOT_OPTS[@]}" --simulate install --allow-downgrades git-annex gfortran=4:15.2.0-5ubuntu1 libopenblas0-pthread=0.3.32+ds-5 libopenblas-pthread-dev=0.3.32+ds-5 libopenmpi40=5.0.10-1 libopenmpi-dev openmpi-bin binutils=2.46-3ubuntu2.1 binutils-common=2.46-3ubuntu2.1 binutils-x86-64-linux-gnu=2.46-3ubuntu2.1 libbinutils=2.46-3ubuntu2.1
+          sudo apt-get "${APT_SNAPSHOT_OPTS[@]}" --simulate install --allow-downgrades git-annex gfortran=4:15.2.0-5ubuntu1 libopenblas0-pthread=0.3.32+ds-5 libopenblas-pthread-dev=0.3.32+ds-5 libopenmpi40=5.0.10-1 libopenmpi-dev openmpi-bin binutils=2.46-3ubuntu2.1 binutils-common=2.46-3ubuntu2.1 binutils-x86-64-linux-gnu=2.46-3ubuntu2.1 libbinutils=2.46-3ubuntu2.1 libctf0=2.46-3ubuntu2.1 libgprofng0=2.46-3ubuntu2.1
           echo "APT_PINNED_DEPENDENCY_SIMULATION_COMPLETED=true"
-          sudo apt-get "${APT_SNAPSHOT_OPTS[@]}" install --allow-downgrades -y git-annex gfortran=4:15.2.0-5ubuntu1 libopenblas0-pthread=0.3.32+ds-5 libopenblas-pthread-dev=0.3.32+ds-5 libopenmpi40=5.0.10-1 libopenmpi-dev openmpi-bin binutils=2.46-3ubuntu2.1 binutils-common=2.46-3ubuntu2.1 binutils-x86-64-linux-gnu=2.46-3ubuntu2.1 libbinutils=2.46-3ubuntu2.1
+          sudo apt-get "${APT_SNAPSHOT_OPTS[@]}" install --allow-downgrades -y git-annex gfortran=4:15.2.0-5ubuntu1 libopenblas0-pthread=0.3.32+ds-5 libopenblas-pthread-dev=0.3.32+ds-5 libopenmpi40=5.0.10-1 libopenmpi-dev openmpi-bin binutils=2.46-3ubuntu2.1 binutils-common=2.46-3ubuntu2.1 binutils-x86-64-linux-gnu=2.46-3ubuntu2.1 libbinutils=2.46-3ubuntu2.1 libctf0=2.46-3ubuntu2.1 libgprofng0=2.46-3ubuntu2.1
           python -m pip install --upgrade pip==26.3.1
           python -m pip install numpy==2.4.6 scipy==1.17.1 datalad==1.8.0 mne==1.13.2 pymatreader==1.3.2
           python -m pip check
