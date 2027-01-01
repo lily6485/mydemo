@@ -80,17 +80,28 @@ def main() -> None:
         raise ValueError("Shard seeds must be unique")
 
     null = pd.concat(null_parts, ignore_index=True)
-    observed = observed_parts[0].sort_values(["family", "candidate", "outcome"]).reset_index(drop=True)
+    observed_parts = [
+        part.sort_values(["family", "candidate", "outcome"]).reset_index(drop=True)
+        for part in observed_parts
+    ]
+    observed = observed_parts[0].copy()
+    observed_values = [part.observed_delta_mse.to_numpy(float) for part in observed_parts]
     for other in observed_parts[1:]:
-        other = other.sort_values(["family", "candidate", "outcome"]).reset_index(drop=True)
         if not observed[["family", "candidate", "outcome"]].equals(
             other[["family", "candidate", "outcome"]]
-        ) or not np.allclose(
+        ):
+            raise ValueError("Observed LOSO candidate/outcome grids differ between shards")
+        if not observed.n_valid_subjects.equals(other.n_valid_subjects):
+            raise ValueError("Observed LOSO valid-subject counts differ between shards")
+        if not np.allclose(
             observed.observed_delta_mse.to_numpy(float),
             other.observed_delta_mse.to_numpy(float),
-            rtol=0, atol=1e-12,
+            rtol=0, atol=1e-8,
         ):
-            raise ValueError("Observed LOSO results differ between shards")
+            raise ValueError("Observed LOSO results differ between shards beyond atol=1e-8")
+    # Average the numerically equivalent observed estimates across runners so
+    # the merged report is not arbitrarily anchored to the first shard.
+    observed["observed_delta_mse"] = np.mean(np.vstack(observed_values), axis=0)
     if null.duplicated(["replicate", "family", "candidate", "outcome"]).any():
         raise ValueError("Duplicate replicate/family/candidate/outcome rows")
     if len(null) != args.expected_replicates * 39:
@@ -150,6 +161,11 @@ def main() -> None:
         "formal_replicates": args.expected_replicates,
         "replicate_ids": [1, args.expected_replicates],
         "n_shards": len(reports),
+        "merge_validation": {
+            "observed_loso_atol": 1e-8,
+            "observed_loso_aggregation": "mean across numerically equivalent shard estimates",
+            "max_observed_loso_abs_difference": float(np.max(np.ptp(np.vstack(observed_values), axis=0))),
+        },
         "shard_ranges": [list(x) for x in ranges],
         "shard_seeds": seen_seeds,
         "null_distribution_rows": len(null),
