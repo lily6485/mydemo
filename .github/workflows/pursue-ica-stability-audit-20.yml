@@ -1,0 +1,56 @@
+name: PURSUE selected-subject multi-seed ICA stability audit 20
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - compute/pursue-ica-stability-audit-20
+    paths:
+      - "surprise_eeg/project/runs/pursue-ica-stability-audit-request.json"
+      - "surprise_eeg/project/scripts/run_pursue_ica_export.py"
+      - "surprise_eeg/project/scripts/run_pursue_ica_stability_audit.py"
+      - "surprise_eeg/project/tests/test_pursue_ica_stability_audit.py"
+      - ".github/workflows/pursue-ica-stability-audit-20.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pursue-ica-stability-audit-20-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  stability-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    defaults:
+      run:
+        working-directory: surprise_eeg/project
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: surprise_eeg/project/pyproject.toml
+      - name: Install EEG and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[eeg,dev]"
+      - name: Run ICA stability unit tests
+        run: python -m pytest -q tests/test_pursue_ica_stability_audit.py
+      - name: Run fixed-whitelist multi-seed ICA stability audit
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python scripts/run_pursue_ica_stability_audit.py \
+            --output-dir results/pursue_ica_stability_audit_20
+      - name: Upload aggregate fit and map-matching diagnostics only
+        uses: actions/upload-artifact@v4
+        with:
+          name: pursue-ica-stability-audit-20-${{ github.sha }}
+          path: |
+            surprise_eeg/project/results/pursue_ica_stability_audit_20/*.tsv
+            surprise_eeg/project/results/pursue_ica_stability_audit_20/*.json
+          if-no-files-found: error
+          retention-days: 30
