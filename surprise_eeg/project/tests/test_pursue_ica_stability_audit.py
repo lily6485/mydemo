@@ -47,3 +47,11 @@ def test_validate_component_maps_rejects_rank_mismatch():
 
     with pytest.raises(ValueError, match="shape"):
         validate_component_maps(np.eye(2), ["F3", "Cz"], 3, "sub-1", 1)
+
+def test_map_correlations_rejects_spatially_constant_maps():
+    import pytest
+    from scripts.run_pursue_ica_stability_audit import map_correlations
+
+    constant = np.ones((4, 2))
+    with pytest.raises(ValueError, match="vary across channels"):
+        map_correlations(constant, constant)
