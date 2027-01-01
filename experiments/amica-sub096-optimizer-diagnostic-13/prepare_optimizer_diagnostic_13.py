@@ -89,6 +89,7 @@ def patch_helper() -> None:
         "    source = replace_once(source, \"implicit none\\nintrinsic count\", \"implicit none\\n\" + trace_declarations + \"intrinsic count\", \"optimizer trace declarations\")",
         "    trace_event_start = \"diagnostic_lrate_before_check = lrate\\n         diagnostic_numdecs_before_check = numdecs\\n         diagnostic_decrease_event = .false.\\n         if (LL(iter) < LL(iter-1)) then\"",
         "    source = replace_once(source, \"         if (LL(iter) < LL(iter-1)) then\", trace_event_start, \"optimizer LL decision trace state\")",
+        "    source = replace_once(source, \"            print *, 'Likelihood decreasing!';  call flush(6)\", \"            print *, 'Likelihood decreasing!';  call flush(6)\\n            diagnostic_decrease_event = .true.\", \"optimizer LL decrease event flag\")",
         "    trace_event_log = \"         if (myrank == 0) then\\n            open(unit=98,file='optimizer_control_trace.txt',status='unknown',position='append')\\n            write(98,*) 'LL_CHECK', iter, LL(iter-1), LL(iter), diagnostic_lrate_before_check, lrate, diagnostic_numdecs_before_check, numdecs, diagnostic_decrease_event, leave, startover\\n            close(98)\\n         end if\\n         if (use_min_dll) then\"",
         "    source = replace_once(source, \"         if (use_min_dll) then\", trace_event_log, \"optimizer LL decision trace output\")",
         "    trace_update_block = \"      block\\n      double precision, allocatable :: trace_A(:,:), trace_W(:,:,:), trace_gm(:)\\n      double precision, allocatable :: trace_alpha(:,:), trace_mu(:,:), trace_sbeta(:,:), trace_rho(:,:), trace_c(:,:)\\n      double precision :: trace_lrate_before_update\\n      allocate(trace_A, source=A)\\n      allocate(trace_W, source=W)\\n      allocate(trace_gm, source=gm)\\n      allocate(trace_alpha, source=alpha)\\n      allocate(trace_mu, source=mu)\\n      allocate(trace_sbeta, source=sbeta)\\n      allocate(trace_rho, source=rho)\\n      allocate(trace_c, source=c)\\n      trace_lrate_before_update = lrate\\n      call update_params\\n      if (seg_rank == 0) then\\n         open(unit=99,file='optimizer_parameter_update_trace.txt',status='unknown',position='append')\\n         write(99,*) 'PARAM_UPDATE', iter, do_newton, update_A, trace_lrate_before_update, lrate, &\\n              sqrt(sum(trace_A*trace_A)), sqrt(sum(A*A)), sqrt(sum((A-trace_A)*(A-trace_A))), &\\n              sqrt(sum(trace_W*trace_W)), sqrt(sum(W*W)), sqrt(sum((W-trace_W)*(W-trace_W))), &\\n              sqrt(sum(trace_gm*trace_gm)), sqrt(sum(gm*gm)), sqrt(sum((gm-trace_gm)*(gm-trace_gm))), &\\n              sqrt(sum(trace_alpha*trace_alpha)), sqrt(sum(alpha*alpha)), sqrt(sum((alpha-trace_alpha)*(alpha-trace_alpha))), &\\n              sqrt(sum(trace_mu*trace_mu)), sqrt(sum(mu*mu)), sqrt(sum((mu-trace_mu)*(mu-trace_mu))), &\\n              sqrt(sum(trace_sbeta*trace_sbeta)), sqrt(sum(sbeta*sbeta)), sqrt(sum((sbeta-trace_sbeta)*(sbeta-trace_sbeta))), &\\n              sqrt(sum(trace_rho*trace_rho)), sqrt(sum(rho*rho)), sqrt(sum((rho-trace_rho)*(rho-trace_rho))), &\\n              sqrt(sum(trace_c*trace_c)), sqrt(sum(c*c)), sqrt(sum((c-trace_c)*(c-trace_c)))\\n         close(99)\\n      end if\\n      end block\"",
@@ -101,6 +102,8 @@ def patch_helper() -> None:
         "        \"DIAGNOSTIC_CAPTURE_CHECK_ITERATION\",",
         "        \"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration \",",
         "        \"diagnostic_capture_marker.txt\",",
+        "        \"optimizer_control_trace.txt\",",
+        "        \"optimizer_parameter_update_trace.txt\",",
         "        f\"if (iter == {capture_iter}) then\",",
         "    )",
         "    missing = [token for token in required if token not in verified]",
@@ -163,6 +166,8 @@ def patch_runner() -> None:
         "DIAGNOSTIC_CAPTURE_CHECK_ITERATION",
         "DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ",
         "diagnostic_capture_marker.txt",
+        "optimizer_control_trace.txt",
+        "optimizer_parameter_update_trace.txt",
         f"if (iter == {capture_iter}) then",
     )
     missing_capture_tokens = [token for token in required_capture_tokens if token not in runtime_text]
@@ -185,6 +190,8 @@ def patch_runner() -> None:
         b"DIAGNOSTIC_CAPTURE_CHECK_ITERATION",
         b"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ",
         b"diagnostic_capture_marker.txt",
+        b"optimizer_control_trace.txt",
+        b"optimizer_parameter_update_trace.txt",
     )
     missing_binary_tokens = [token.decode("ascii") for token in required_binary_tokens if token not in binary_bytes]
     if missing_binary_tokens:
