@@ -56,7 +56,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lily6485/mydemo
-          ref: d8dc63f8fbfd181615a7793246a51e3f9f5f6d6f
+          ref: 0cd80976f5e469cf39fe8ad593c8e544f815d9fd
           path: diagnostic-protocol
       - name: Check out historical Stage-4 log read-only
         uses: actions/checkout@v4
