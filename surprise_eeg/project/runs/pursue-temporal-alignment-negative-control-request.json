@@ -1,7 +1,9 @@
 {
   "experiment_name": "PURSUE within-block circular-shift temporal-alignment negative control 20",
-  "mode": "benchmark",
-  "replicates": 10,
-  "seed": 20261231,
-  "request_nonce": "full-cohort-benchmark-10-reps-20261231"
+  "mode": "sharded_formal",
+  "replicates": 2000,
+  "shard_count": 25,
+  "replicates_per_shard": 80,
+  "seed": 20270101,
+  "request_nonce": "formal-2000-25x80-shards-20270101"
 }
