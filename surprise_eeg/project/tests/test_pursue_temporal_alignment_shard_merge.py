@@ -73,3 +73,27 @@ def test_merge_rejects_missing_replicate_range(tmp_path, monkeypatch):
     ])
     with pytest.raises(ValueError, match="coverage gap/overlap"):
         merger.main()
+
+
+
+def test_merge_accepts_runner_float_jitter_and_averages_observed(tmp_path, monkeypatch):
+    inputs = tmp_path / "inputs"
+    _write_shard(inputs / "shard-a", 1, 2, 101)
+    _write_shard(inputs / "shard-b", 3, 2, 102)
+    observed_path = inputs / "shard-b" / merger.FILES["observed"]
+    observed = pd.read_csv(observed_path, sep="\\t")
+    observed["observed_delta_mse"] += 1e-10
+    observed.to_csv(observed_path, sep="\\t", index=False)
+
+    output = tmp_path / "output"
+    monkeypatch.setattr(sys, "argv", [
+        "merge", "--input-dir", str(inputs), "--output-dir", str(output),
+        "--expected-replicates", "4",
+    ])
+    merger.main()
+
+    merged = pd.read_csv(output / merger.FILES["observed"], sep="\\t")
+    report = json.loads((output / merger.FILES["report"]).read_text())
+    assert merged.observed_delta_mse.iloc[0] == pytest.approx(5e-11, abs=1e-15)
+    assert report["merge_validation"]["observed_loso_atol"] == 1e-8
+    assert report["merge_validation"]["max_observed_loso_abs_difference"] == pytest.approx(1e-10)
