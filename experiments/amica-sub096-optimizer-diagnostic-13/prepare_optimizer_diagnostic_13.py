@@ -39,7 +39,11 @@ def patch_helper() -> None:
         "    source = replace_once(source, \"         if (use_grad_norm) then\\n             if (ndtmpsum .le. min_nd) then\",",
         "                          \"         if (use_grad_norm .and. update_A) then\\n             if (ndtmpsum .le. min_nd) then\",",
         "                          \"avoid false convergence when A is frozen; ndtmpsum is only computed when update_A is enabled\")",
+        "    source = replace_once(source, \"if ((lrate .le. minlrate) .or. (ndtmpsum .le. min_nd)) then\",",
+        "                          \"if ((lrate .le. minlrate) .or. (update_A .and. (ndtmpsum .le. min_nd))) then\",",
+        "                          \"do not use the A-gradient norm as a stop condition when A is frozen\")",
         "    print(\"DIAGNOSTIC_A_FROZEN_GRAD_NORM_GUARD_PATCHED=true\")",
+        "    print(\"DIAGNOSTIC_A_FROZEN_DECREASE_GUARD_PATCHED=true\")",
         "    if source.count(\"call restore_checkpoint_rng\") != 1:"
         "        raise ValueError(\"Source is already runtime-patched or lacks the original RNG restore call\")",
         "    anchor = chr(10).join([",
