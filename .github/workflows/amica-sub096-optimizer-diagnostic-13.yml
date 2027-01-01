@@ -141,17 +141,33 @@ jobs:
           command -v nm
           command -v objdump
           command -v readelf
-      - name: Verify immutable iteration-1358 source checkpoint and three new destinations
+      - name: Verify immutable iteration-1358 source checkpoint and inspect existing destinations
+        id: destinations
         shell: bash
         run: |
           set -euo pipefail
           SOURCE_DIR="checkpoint/amica_checkpoint"
           test -d "$SOURCE_DIR"
           test "$(git -C checkpoint rev-parse HEAD)" = "$SOURCE_CHECKPOINT_COMMIT"
-          for branch in "$BASELINE_BRANCH" "$NEWTON_OFF_BRANCH" "$A_OFF_BRANCH"; do
-            if git -C checkpoint ls-remote --exit-code --heads origin "$branch"; then
-              echo "Refusing to overwrite existing diagnostic branch: $branch"
-              exit 1
+          for entry in "baseline:$BASELINE_BRANCH" "newton_off:$NEWTON_OFF_BRANCH" "A_off:$A_OFF_BRANCH"; do
+            arm="${entry%%:*}"
+            branch="${entry#*:}"
+            if git -C checkpoint ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+              git -C checkpoint fetch --no-tags origin "$branch"
+              git -C checkpoint show FETCH_HEAD:amica_checkpoint/diagnostic_validation.json > "/tmp/${arm}-existing-validation.json"
+              python - "$arm" "/tmp/${arm}-existing-validation.json" <<'PY'
+          import json, sys
+          arm, path = sys.argv[1:]
+          report = json.load(open(path))
+          if report.get("status") != "pass":
+              raise SystemExit(f"Existing {arm} destination is not validated: {report.get('status')}")
+          if report.get("arm") != arm.replace("_", "-"):
+              raise SystemExit(f"Existing {arm} destination arm mismatch: {report.get('arm')}")
+          print(f"EXISTING_VALIDATED_DESTINATION_REUSED={arm}")
+          PY
+              echo "${arm}_exists=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "${arm}_exists=false" >> "$GITHUB_OUTPUT"
             fi
           done
           python - <<'PY'
@@ -240,6 +256,7 @@ jobs:
           print("STAGED_ITERATION_1358_CHECKPOINT_VERIFIED=true")
           PY
       - name: Run baseline replay from the same iteration-1358 checkpoint
+        if: ${{ steps.destinations.outputs.baseline_exists != 'true' }}
         shell: bash
         env:
           AMICA_REPLAY_PENDING_UPDATE: "1"
@@ -266,6 +283,7 @@ jobs:
             echo "DIAGNOSTIC_CAPTURE_MARKER_FILE_MISSING=true"
           fi
       - name: Validate baseline against historical iterations 1359-1362
+        if: ${{ steps.destinations.outputs.baseline_exists != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -328,6 +346,7 @@ jobs:
           print("BASELINE_HISTORICAL_REPLAY_1359_1362=PASS")
           PY
       - name: Publish isolated baseline diagnostic checkpoint
+        if: ${{ steps.destinations.outputs.baseline_exists != 'true' }}
         shell: bash
         env:
           ARM: baseline
@@ -348,6 +367,7 @@ jobs:
           git -C checkpoint commit -m "Save sub-096 AMICA baseline diagnostic 13"
           git -C checkpoint push origin "$DEST_BRANCH"
       - name: Run Newton-off ablation from the identical iteration-1358 checkpoint
+        if: ${{ steps.destinations.outputs.newton_off_exists != 'true' }}
         shell: bash
         env:
           AMICA_REPLAY_PENDING_UPDATE: "1"
@@ -367,6 +387,7 @@ jobs:
             --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \
             | tee "$REPORT_DIR/newton-off-runner_stdout.json"
       - name: Validate Newton-off arm and record parameter deltas
+        if: ${{ steps.destinations.outputs.newton_off_exists != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -405,6 +426,7 @@ jobs:
           print("NEWTON_OFF_ARM_VALIDATED=true")
           PY
       - name: Publish isolated Newton-off diagnostic checkpoint
+        if: ${{ steps.destinations.outputs.newton_off_exists != 'true' }}
         shell: bash
         env:
           ARM: newton-off
@@ -449,83 +471,68 @@ jobs:
         run: |
           set +e
           DEST="$REPORT_DIR/A-off-failure-diagnostics"
-          BEFORE="$WORK_DIR/A-off-previous"
-          AFTER="$STAGE_DIR/A-off"
           mkdir -p "$DEST/before" "$DEST/after"
-          for name in LL checkpoint_state.txt checkpoint_rng_state.txt input.param amica_stage_summary.json; do
-            if test -s "$BEFORE/$name"; then
-              cp -a "$BEFORE/$name" "$DEST/before/$name"
-              echo "A_OFF_BEFORE_CAPTURED=$name"
-            else
-              echo "A_OFF_BEFORE_MISSING=$name"
-            fi
-            if test -s "$AFTER/$name"; then
-              cp -a "$AFTER/$name" "$DEST/after/$name"
-              echo "A_OFF_AFTER_CAPTURED=$name"
-            else
-              echo "A_OFF_AFTER_MISSING=$name"
-            fi
-          done
-          if test -s "$AFTER/amica_run.log"; then
-            cp -a "$AFTER/amica_run.log" "$DEST/after/amica_run.log"
-            echo "A_OFF_AFTER_CAPTURED=amica_run.log"
-          else
-            echo "A_OFF_AFTER_MISSING=amica_run.log"
-          fi
-          if test -s "$REPORT_DIR/A-off-runner_stdout.json"; then
+          capture_tree() {
+            src="$1"
+            side="$2"
+            [ -d "$src" ] || { echo "A_OFF_SOURCE_DIRECTORY_MISSING=$src"; return; }
+            find "$src" -type f \( -name LL -o -name amica_run.log -o -name amica_stage_summary.json -o -name checkpoint_state.txt -o -name checkpoint_rng_state.txt -o -name input.param -o -name runtime_manifest.json -o -name sha256_manifest.json \) -print0 |
+            while IFS= read -r -d '' file; do
+              rel="${file#"$src"/}"
+              target="$DEST/$side/$rel"
+              mkdir -p "$(dirname "$target")"
+              cp -a "$file" "$target"
+              echo "A_OFF_CAPTURED side=$side source=$file bytes=$(wc -c < "$file")"
+            done
+          }
+          capture_tree "$WORK_DIR/A-off-previous" before
+          capture_tree "$STAGE_DIR/A-off" after
+          if [ -f "$REPORT_DIR/A-off-runner_stdout.json" ]; then
             cp -a "$REPORT_DIR/A-off-runner_stdout.json" "$DEST/runner_stdout.txt"
           fi
           python - "$DEST" <<'PY'
           import hashlib, json, re, sys
           from pathlib import Path
           root = Path(sys.argv[1])
-          manifest = {}
-          ll_report = {}
+          manifest, observations = {}, {}
           for side in ("before", "after"):
-              folder = root / side
-              for path in sorted(folder.rglob("*")):
-                  if not path.is_file():
-                      continue
-                  data = path.read_bytes()
-                  rel = str(path.relative_to(root))
-                  manifest[rel] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
-                  if path.name == "LL":
-                      text = data.decode("utf-8", errors="replace")
-                      lines = text.splitlines()
-                      # Record both physical-line and numeric-token counts; do not assume LL's format.
-                      nums = re.findall(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[Ee][-+]?\d+)?", text)
-                      iters = [int(x) for x in re.findall(r"(?i)(?:iter(?:ation)?\s*[=:]?\s*)(\d+)", text)]
-                      ll_report[side] = {
-                          "source_path": ("/tmp/sub096-diagnostic-work/A-off-previous/LL" if side == "before" else "/tmp/sub096-diagnostic-output/A-off/LL"),
-                          "preserved_path": str(path.resolve()), "bytes": len(data),
-                          "record_count_nonempty_lines": sum(bool(line.strip()) for line in lines),
-                          "physical_line_count": len(lines), "numeric_token_count": len(nums),
-                          "detected_iteration_count": len(iters),
-                          "detected_max_iteration": max(iters) if iters else None,
-                          "first_200_chars": text[:200]
-                      }
-                  if path.name == "checkpoint_state.txt":
-                      state = {}
-                      for line in data.decode("utf-8", errors="replace").splitlines():
-                          parts = line.split()
-                          if len(parts) >= 2:
-                              state[parts[0]] = parts[1]
-                      ll_report.setdefault(side, {})["checkpoint_state_path"] = str(path.resolve())
-                      ll_report[side]["checkpoint_completed_iter"] = state.get("completed_iter")
-          for path in sorted(root.glob("runner_stdout.txt")):
-              data = path.read_bytes()
-              manifest[path.name] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+              base = root / side
+              ll_files = list(base.rglob("LL")) if base.exists() else []
+              state_files = list(base.rglob("checkpoint_state.txt")) if base.exists() else []
+              side_info = {"ll_files": [], "checkpoint_state_files": []}
+              for p in ll_files:
+                  data = p.read_bytes()
+                  lines = data.decode("utf-8", errors="replace").splitlines()
+                  text = data.decode("utf-8", errors="replace")
+                  labels = [int(x) for x in re.findall(r"(?i)\biter(?:ation)?\s*[=:]?\s*(\d+)", text)]
+                  side_info["ll_files"].append({
+                      "preserved_path": str(p), "bytes": len(data),
+                      "record_count_nonempty_lines": sum(bool(x.strip()) for x in lines),
+                      "physical_line_count": len(lines),
+                      "max_iteration_label_in_LL": max(labels) if labels else None
+                  })
+              for p in state_files:
+                  text = p.read_text(errors="replace")
+                  m = re.search(r"(?m)^\s*completed_iter\s+(\d+)", text)
+                  side_info["checkpoint_state_files"].append({
+                      "preserved_path": str(p),
+                      "completed_iter": int(m.group(1)) if m else None
+                  })
+              observations[side] = side_info
+          for p in sorted(root.rglob("*")):
+              if p.is_file():
+                  data = p.read_bytes()
+                  manifest[str(p.relative_to(root))] = {
+                      "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()
+                  }
           (root / "files_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-          report = {
-              "purpose": "A-off failure evidence captured before workflow cleanup",
-              "stage_output_directory": "/tmp/sub096-diagnostic-output/A-off",
-              "pre_run_checkpoint_directory": "/tmp/sub096-diagnostic-work/A-off-previous",
-              "ll_observations": ll_report,
-              "files": manifest
-          }
+          report = {"purpose":"A-off run evidence captured before cleanup",
+                    "observations":observations,"captured_file_count":len(manifest),
+                    "files":manifest}
           (root / "ll_history_diagnostics.json").write_text(json.dumps(report, indent=2) + "\n")
-          print("A_OFF_FAILURE_DIAGNOSTICS_PRESERVED=true")
-          print("A_OFF_LL_DIAGNOSTICS=" + json.dumps(ll_report, sort_keys=True))
+          print("A_OFF_CAPTURED_FILE_COUNT=" + str(len(manifest)))
+          print("A_OFF_FAILURE_DIAGNOSTICS_PRESERVED=" + ("true" if manifest else "false"))
+          print("A_OFF_LL_HISTORY_DIAGNOSTICS=" + json.dumps(observations, sort_keys=True))
           PY
       - name: Validate A-update-off arm and record parameter deltas
         shell: bash
