@@ -76,7 +76,17 @@ def patch_helper() -> None:
         "        )",
         "        source = replace_once(source, capture_anchor, capture_code,",
         "                              \"diagnostic capture after likelihood and before parameter update\")",
-        "    source_path.write_text(source, encoding=\"utf-8\")"
+        "    source_path.write_text(source, encoding=\"utf-8\")",
+        "    verified = source_path.read_text(encoding=\"utf-8\")",
+        "    required = (",
+        "        \"DIAGNOSTIC_CAPTURE_CHECK_ITERATION\",",
+        "        \"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration \",",
+        "        \"diagnostic_capture_marker.txt\",",
+        "        f\"if (iter == {capture_iter}) then\",",
+        "    )",
+        "    missing = [token for token in required if token not in verified]",
+        "    if missing:",
+        "        raise RuntimeError(f\"Runtime capture patch did not persist in amica17.f90: {missing}\")"
     ]) + chr(10)
 
 
@@ -121,6 +131,48 @@ def patch_runner() -> None:
 """
     text = replace_once(text, old_source_guard, new_source_guard,
                         "diagnostic-only main loop source fingerprint allowance")
+
+    old_capture_call = """    patch_rng_restore_at_optimizer_boundary(patched_source)
+    terminal_iteration_checkpoint_fix_applied = patch_profile == "legacy_counter_migrated"
+"""
+    new_capture_call = """    patch_rng_restore_at_optimizer_boundary(patched_source)
+    capture_iter = os.environ.get("AMICA_CAPTURE_ITERATION")
+    runtime_text = (patched_source / "amica17.f90").read_text(encoding="utf-8")
+    required_capture_tokens = (
+        "DIAGNOSTIC_CAPTURE_CHECK_ITERATION",
+        "DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ",
+        "diagnostic_capture_marker.txt",
+        f"if (iter == {capture_iter}) then",
+    )
+    missing_capture_tokens = [token for token in required_capture_tokens if token not in runtime_text]
+    if missing_capture_tokens:
+        raise RuntimeError(f"AMICA runtime source lacks capture patch: {missing_capture_tokens}")
+    if runtime_source_hashes.get("amica17.f90") == patched_source_hashes.get("amica17.f90"):
+        raise RuntimeError("AMICA capture patch did not change the compiled Fortran source fingerprint")
+    print("DIAGNOSTIC_RUNTIME_SOURCE_CAPTURE_PATCH_VERIFIED=true", flush=True)
+    terminal_iteration_checkpoint_fix_applied = patch_profile == "legacy_counter_migrated"
+"""
+    text = replace_once(text, old_capture_call, new_capture_call,
+                        "runtime capture source and fingerprint verification")
+
+    old_compile = """    build_info = compile_checkpoint_binary(patched_source, binary, args.compiler, env)
+    print(f"AMICA_CHECKPOINT_PATCH_PROFILE={patch_profile}", flush=True)
+"""
+    new_compile = """    build_info = compile_checkpoint_binary(patched_source, binary, args.compiler, env)
+    binary_bytes = binary.read_bytes()
+    required_binary_tokens = (
+        b"DIAGNOSTIC_CAPTURE_CHECK_ITERATION",
+        b"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ",
+        b"diagnostic_capture_marker.txt",
+    )
+    missing_binary_tokens = [token.decode("ascii") for token in required_binary_tokens if token not in binary_bytes]
+    if missing_binary_tokens:
+        raise RuntimeError(f"Compiled AMICA binary lacks runtime capture strings: {missing_binary_tokens}")
+    print("DIAGNOSTIC_COMPILED_BINARY_CAPTURE_PATCH_VERIFIED=true", flush=True)
+    print(f"AMICA_CHECKPOINT_PATCH_PROFILE={patch_profile}", flush=True)
+"""
+    text = replace_once(text, old_compile, new_compile,
+                        "compiled binary capture-string verification")
 
     old_guard = """    if not legacy_convergence_exit:
         raise ValueError(
