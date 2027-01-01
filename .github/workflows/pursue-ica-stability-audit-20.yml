@@ -25,6 +25,8 @@ concurrency:
 jobs:
   stability-audit:
     runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}/surprise_eeg/project
     timeout-minutes: 360
     defaults:
       run:
