@@ -586,7 +586,16 @@ jobs:
           import hashlib, json
           from pathlib import Path
           root = Path("report/sub096-optimizer-diagnostic-13")
-          result = {"schema":"amica-optimizer-trace-v1","arms":{}}
+          result = {
+              "schema":"amica-optimizer-trace-v1",
+              "control_fields":["tag","iteration","LL_previous","LL_current","lrate_before_LL_check","lrate_after_LL_check","numdecs_before","numdecs_after","likelihood_decreased","leave","startover","A_gradient_norm_or_-1_when_A_frozen"],
+              "parameter_update_fields":["tag","iteration","do_newton","update_A","lrate_before_update_params","lrate_after_update_params",
+                  "A_before_norm","A_after_norm","A_delta_norm","W_before_norm","W_after_norm","W_delta_norm",
+                  "gm_before_norm","gm_after_norm","gm_delta_norm","alpha_before_norm","alpha_after_norm","alpha_delta_norm",
+                  "mu_before_norm","mu_after_norm","mu_delta_norm","sbeta_before_norm","sbeta_after_norm","sbeta_delta_norm",
+                  "rho_before_norm","rho_after_norm","rho_delta_norm","c_before_norm","c_after_norm","c_delta_norm"],
+              "arms":{}
+          }
           for arm in ("baseline","newton-off","A-off"):
               arm_dir = root / arm
               arm_result = {}
