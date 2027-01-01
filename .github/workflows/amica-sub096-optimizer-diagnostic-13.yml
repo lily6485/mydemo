@@ -104,8 +104,12 @@ jobs:
           # Use an isolated APT source list and package index. Do not mix the runner's
           # newer live mirror (.2) with the checkpoint's pinned snapshot (.1).
           sudo mkdir -p /tmp/amica-apt-lists/partial
+          # APT drops privileges to _apt while downloading indexes; grant that user
+          # write access to the isolated lists/partial directory.
+          sudo chown -R _apt:root /tmp/amica-apt-lists
+          sudo chmod 755 /tmp/amica-apt-lists /tmp/amica-apt-lists/partial
           APT_SNAPSHOT_OPTS=(-o Dir::Etc::sourcelist=/tmp/amica-repro-snapshot.sources -o Dir::Etc::sourceparts=- -o Dir::State::lists=/tmp/amica-apt-lists -o APT::Get::List-Cleanup=0)
-          sudo apt-get "${APT_SNAPSHOT_OPTS[@]}" update -qq
+          sudo apt-get "${APT_SNAPSHOT_OPTS[@]}" update
           apt-cache -o Dir::State::lists=/tmp/amica-apt-lists madison binutils
           apt-cache -o Dir::State::lists=/tmp/amica-apt-lists madison binutils-x86-64-linux-gnu
           apt-cache -o Dir::State::lists=/tmp/amica-apt-lists madison libbinutils
