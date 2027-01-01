@@ -36,7 +36,11 @@ def patch_helper() -> None:
         "    source = source_path.read_text(encoding=\"utf-8\")",
         "    source = replace_once(source, \"iter = resume_iter + 1\", \"iter = resume_iter\",",
         "                          \"re-evaluate checkpoint boundary likelihood and apply its pending update\")",
-        "    if source.count(\"call restore_checkpoint_rng\") != 1:",
+        "    source = replace_once(source, \"         if (use_grad_norm) then\\n             if (ndtmpsum .le. min_nd) then\",",
+        "                          \"         if (use_grad_norm .and. update_A) then\\n             if (ndtmpsum .le. min_nd) then\",",
+        "                          \"avoid false convergence when A is frozen; ndtmpsum is only computed when update_A is enabled\")",
+        "    print(\"DIAGNOSTIC_A_FROZEN_GRAD_NORM_GUARD_PATCHED=true\")",
+        "    if source.count(\"call restore_checkpoint_rng\") != 1:"
         "        raise ValueError(\"Source is already runtime-patched or lacks the original RNG restore call\")",
         "    anchor = chr(10).join([",
         "        \"!XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX main loop XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\",",
