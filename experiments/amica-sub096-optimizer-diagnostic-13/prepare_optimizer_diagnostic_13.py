@@ -88,6 +88,8 @@ def patch_helper() -> None:
         "    if missing:",
         "        raise RuntimeError(f\"Runtime capture patch did not persist in amica17.f90: {missing}\")"
     ]) + chr(10)
+    text = text[:start] + function + text[end:]
+    HELPER.write_text(text, encoding="utf-8")
 
 
 def patch_runner() -> None:
