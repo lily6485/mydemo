@@ -443,6 +443,88 @@ jobs:
             --indir "$WORK_DIR/A-off-previous" \
             --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \
             | tee "$REPORT_DIR/A-off-runner_stdout.json"
+      - name: Preserve A-off failure diagnostics before cleanup
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          DEST="$REPORT_DIR/A-off-failure-diagnostics"
+          BEFORE="$WORK_DIR/A-off-previous"
+          AFTER="$STAGE_DIR/A-off"
+          mkdir -p "$DEST/before" "$DEST/after"
+          for name in LL checkpoint_state.txt checkpoint_rng_state.txt input.param amica_stage_summary.json; do
+            if test -s "$BEFORE/$name"; then
+              cp -a "$BEFORE/$name" "$DEST/before/$name"
+              echo "A_OFF_BEFORE_CAPTURED=$name"
+            else
+              echo "A_OFF_BEFORE_MISSING=$name"
+            fi
+            if test -s "$AFTER/$name"; then
+              cp -a "$AFTER/$name" "$DEST/after/$name"
+              echo "A_OFF_AFTER_CAPTURED=$name"
+            else
+              echo "A_OFF_AFTER_MISSING=$name"
+            fi
+          done
+          if test -s "$AFTER/amica_run.log"; then
+            cp -a "$AFTER/amica_run.log" "$DEST/after/amica_run.log"
+            echo "A_OFF_AFTER_CAPTURED=amica_run.log"
+          else
+            echo "A_OFF_AFTER_MISSING=amica_run.log"
+          fi
+          if test -s "$REPORT_DIR/A-off-runner_stdout.json"; then
+            cp -a "$REPORT_DIR/A-off-runner_stdout.json" "$DEST/runner_stdout.txt"
+          fi
+          python - "$DEST" <<'PY'
+          import hashlib, json, re, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          manifest = {}
+          ll_report = {}
+          for side in ("before", "after"):
+              folder = root / side
+              for path in sorted(folder.rglob("*")):
+                  if not path.is_file():
+                      continue
+                  data = path.read_bytes()
+                  rel = str(path.relative_to(root))
+                  manifest[rel] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                  if path.name == "LL":
+                      text = data.decode("utf-8", errors="replace")
+                      lines = text.splitlines()
+                      # Record both physical-line and numeric-token counts; do not assume LL's format.
+                      nums = re.findall(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[Ee][-+]?\d+)?", text)
+                      iters = [int(x) for x in re.findall(r"(?i)(?:iter(?:ation)?\s*[=:]?\s*)(\d+)", text)]
+                      ll_report[side] = {
+                          "path": str(path.resolve()), "bytes": len(data),
+                          "physical_line_count": len(lines), "numeric_token_count": len(nums),
+                          "detected_iteration_count": len(iters),
+                          "detected_max_iteration": max(iters) if iters else None,
+                          "first_200_chars": text[:200]
+                      }
+                  if path.name == "checkpoint_state.txt":
+                      state = {}
+                      for line in data.decode("utf-8", errors="replace").splitlines():
+                          parts = line.split()
+                          if len(parts) >= 2:
+                              state[parts[0]] = parts[1]
+                      ll_report.setdefault(side, {})["checkpoint_state_path"] = str(path.resolve())
+                      ll_report[side]["checkpoint_completed_iter"] = state.get("completed_iter")
+          for path in sorted(root.glob("runner_stdout.txt")):
+              data = path.read_bytes()
+              manifest[path.name] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+          (root / "files_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          report = {
+              "purpose": "A-off failure evidence captured before workflow cleanup",
+              "stage_output_directory": "/tmp/sub096-diagnostic-output/A-off",
+              "pre_run_checkpoint_directory": "/tmp/sub096-diagnostic-work/A-off-previous",
+              "ll_observations": ll_report,
+              "files": manifest
+          }
+          (root / "ll_history_diagnostics.json").write_text(json.dumps(report, indent=2) + "\n")
+          print("A_OFF_FAILURE_DIAGNOSTICS_PRESERVED=true")
+          print("A_OFF_LL_DIAGNOSTICS=" + json.dumps(ll_report, sort_keys=True))
+          PY
       - name: Validate A-update-off arm and record parameter deltas
         shell: bash
         run: |
