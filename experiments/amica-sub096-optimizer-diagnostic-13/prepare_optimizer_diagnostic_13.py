@@ -27,10 +27,6 @@ def patch_helper() -> None:
     text = HELPER.read_text(encoding="utf-8")
     if "import os\n" not in text:
         text = replace_once(text, "import argparse\n", "import argparse\nimport os\n", "helper os import")
-    text = replace_once(
-        text, "iter = resume_iter + 1", "iter = resume_iter",
-        "re-evaluate checkpoint boundary likelihood and apply its pending update",
-    )
     start = text.index("def patch_rng_restore_at_optimizer_boundary(")
     end = text.index("\ndef patch_source(", start)
     function = chr(10).join([
@@ -38,6 +34,8 @@ def patch_helper() -> None:
         "    \"\"\"Restore the saved RNG and capture the requested likelihood before update.\"\"\"",
         "    source_path = source_dir / \"amica17.f90\"",
         "    source = source_path.read_text(encoding=\"utf-8\")",
+        "    source = replace_once(source, \"iter = resume_iter + 1\", \"iter = resume_iter\",",
+        "                          \"re-evaluate checkpoint boundary likelihood and apply its pending update\")",
         "    if source.count(\"call restore_checkpoint_rng\") != 1:",
         "        raise ValueError(\"Source is already runtime-patched or lacks the original RNG restore call\")",
         "    anchor = chr(10).join([",
