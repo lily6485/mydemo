@@ -2,6 +2,9 @@ name: PURSUE selected-subject multi-seed ICA stability audit 20
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - compute/pursue-temporal-alignment-negative-control-sharded
   push:
     branches:
       - compute/pursue-ica-stability-audit-20
