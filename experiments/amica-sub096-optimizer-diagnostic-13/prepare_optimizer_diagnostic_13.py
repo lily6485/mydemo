@@ -59,7 +59,7 @@ def patch_helper() -> None:
         "            raise ValueError(\"AMICA_CAPTURE_ITERATION must be positive\")",
         "        capture_anchor = \"   call MPI_BCAST(leave,1,MPI_LOGICAL,0,seg_comm,ierr)\" + chr(10)",
         "        capture_code = (",
-        "            f\"   if (myrank == 0 .and. iter == {capture_iter}) then\" + chr(10)",
+        "            f\"   if (seg_rank == 0 .and. iter == {capture_iter}) then\" + chr(10)",
         "            + \"      leave = .true.\" + chr(10)",
         "            + \"      print *, 'DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration ', iter\" + chr(10)",
         "            + \"      call flush(6)\" + chr(10)",
