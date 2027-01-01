@@ -126,10 +126,7 @@ def main() -> None:
             "observed_exceeds_shift_q95": bool(obs > q95),
             "monte_carlo_se_q95_approx": float(np.sqrt(.95 * .05 / n)),
         })
-    offsets = pd.concat(offset_parts, ignore_index=True)
-    offsets = offsets.groupby(["family", "candidate", "offset"], as_index=False).count()
-    offsets = offsets.rename(columns={"count": "count"})
-    # The input count column is summed explicitly; pandas count() would count rows.
+    # Sum per-shard offset histograms rather than counting histogram rows.
     offsets = pd.concat(offset_parts, ignore_index=True).groupby(
         ["family", "candidate", "offset"], as_index=False
     )["count"].sum()
