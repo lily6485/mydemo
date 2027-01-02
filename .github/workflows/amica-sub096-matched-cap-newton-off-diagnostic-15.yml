@@ -99,6 +99,7 @@ jobs:
           URIs: https://snapshot.ubuntu.com/ubuntu/20261214T000000Z
           Suites: resolute resolute-updates resolute-security
           Components: main universe
+          Architectures: amd64
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
           EOF
           # Use an isolated APT source list and package index. Do not mix the runner's
