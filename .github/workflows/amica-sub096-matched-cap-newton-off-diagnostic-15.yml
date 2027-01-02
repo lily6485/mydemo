@@ -28,7 +28,7 @@ jobs:
       BASELINE_BRANCH: checkpoints/amica-sub-096-optimizer-baseline-13
       NEWTON_OFF_BRANCH: checkpoints/amica-sub-096-optimizer-newton-off-13
       A_OFF_BRANCH: checkpoints/amica-sub-096-optimizer-A-off-13
-      CAPTURE_ITERATION: "1362" # experiment 13
+      CAPTURE_ITERATION: "1362" # matched-cap diagnostic 15
     steps:
       - name: Check out workflow definition
         uses: actions/checkout@v4
@@ -311,7 +311,14 @@ jobs:
           AMICA_UPDATE_A: "1"
         run: |
           set -euo pipefail
-          python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py             --upstream-source-dir upstream-amica             --fdt "$PREP_DIR/amica_preprocessed_input.fdt"             --prep-json "$PREP_DIR/amica_preprocessing_metadata.json"             --output-dir "$STAGE_DIR/matched-cap-newton-off"             --indir "$WORK_DIR/matched-cap-previous"             --threads 4 --stage-iterations 4 --total-iteration-cap 100000             | tee "$REPORT_DIR/matched-cap-newton-off-runner_stdout.json"
+          python checkpoint-tooling/scripts/run_amica_optimizer_checkpoint_stage.py \
+            --upstream-source-dir upstream-amica \
+            --fdt "$PREP_DIR/amica_preprocessed_input.fdt" \
+            --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
+            --output-dir "$STAGE_DIR/matched-cap-newton-off" \
+            --indir "$WORK_DIR/matched-cap-previous" \
+            --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \
+            | tee "$REPORT_DIR/matched-cap-newton-off-runner_stdout.json"
           cp "$STAGE_DIR/matched-cap-newton-off/amica_run.log" "$REPORT_DIR/matched-cap-newton-off/"
           cp "$STAGE_DIR/matched-cap-newton-off/diagnostic_capture_marker.txt" "$REPORT_DIR/matched-cap-newton-off/"
           cp "$STAGE_DIR/matched-cap-newton-off/optimizer_control_trace.txt" "$REPORT_DIR/matched-cap-newton-off/"
