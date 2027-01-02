@@ -117,3 +117,22 @@ def test_matched_component_rows_preserves_component_indices_and_signed_values():
         [r["absolute_spatial_correlation"] for r in rows],
         [0.99, 0.92, 0.81],
     )
+
+
+def test_montage_channel_rename_map_matches_case_insensitive_standard_labels():
+    from scripts.run_pursue_ica_stability_audit import montage_channel_rename_map
+
+    channels = ["FP1", "FP2", "F3", "Cz"]
+    montage_names = ["Fp1", "Fp2", "F3", "Cz", "Pz"]
+    assert montage_channel_rename_map(channels, montage_names) == {
+        "FP1": "Fp1",
+        "FP2": "Fp2",
+    }
+
+
+def test_montage_channel_rename_map_rejects_unknown_sensor():
+    import pytest
+    from scripts.run_pursue_ica_stability_audit import montage_channel_rename_map
+
+    with pytest.raises(ValueError, match="Channels absent from standard montage"):
+        montage_channel_rename_map(["FP1", "FC3"], ["Fp1", "Fp2", "F3"])
