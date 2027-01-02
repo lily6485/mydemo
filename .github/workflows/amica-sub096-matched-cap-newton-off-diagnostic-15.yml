@@ -318,7 +318,7 @@ jobs:
             --output-dir "$STAGE_DIR/matched-cap-newton-off" \
             --indir "$WORK_DIR/matched-cap-previous" \
             --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \
-            | tee "$REPORT_DIR/matched-cap-newton-off-runner_stdout.json"
+            2>&1 | tee "$REPORT_DIR/matched-cap-newton-off-runner_stdout.json"
 
       - name: Collect diagnostic evidence even when runner validation fails
         if: always()
