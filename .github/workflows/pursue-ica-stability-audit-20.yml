@@ -58,14 +58,16 @@ jobs:
           python scripts/run_pursue_ica_stability_audit.py \
             --output-dir results/pursue_ica_stability_paired_2000_20 \
             --max-iter 2000
-      - name: Upload paired fit-level hashes and aggregate map diagnostics only
+      - name: Upload paired fit-level hashes, aggregate maps, and blinded low-map topography review sheet 20
         uses: actions/upload-artifact@v4
         with:
           name: pursue-ica-stability-paired-500-vs-2000-20-${{ github.sha }}
           path: |
             surprise_eeg/project/results/pursue_ica_stability_paired_500_20/*.tsv
             surprise_eeg/project/results/pursue_ica_stability_paired_500_20/*.json
+            surprise_eeg/project/results/pursue_ica_stability_paired_500_20/*.pdf
             surprise_eeg/project/results/pursue_ica_stability_paired_2000_20/*.tsv
             surprise_eeg/project/results/pursue_ica_stability_paired_2000_20/*.json
+            surprise_eeg/project/results/pursue_ica_stability_paired_2000_20/*.pdf
           if-no-files-found: error
           retention-days: 30
