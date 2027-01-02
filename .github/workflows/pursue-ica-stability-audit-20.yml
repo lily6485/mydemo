@@ -1,0 +1,59 @@
+name: PURSUE selected-subject multi-seed ICA stability audit 20
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - compute/pursue-temporal-alignment-negative-control-sharded
+  push:
+    branches:
+      - compute/pursue-ica-stability-audit-20
+    paths:
+      - "surprise_eeg/project/runs/pursue-ica-stability-audit-request.json"
+      - "surprise_eeg/project/scripts/run_pursue_ica_export.py"
+      - "surprise_eeg/project/scripts/run_pursue_ica_stability_audit.py"
+      - "surprise_eeg/project/tests/test_pursue_ica_stability_audit.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pursue-ica-stability-audit-20-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  stability-audit:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}/surprise_eeg/project
+    timeout-minutes: 360
+    defaults:
+      run:
+        working-directory: surprise_eeg/project
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: surprise_eeg/project/pyproject.toml
+      - name: Install EEG and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[eeg,dev]"
+      - name: Run ICA stability unit tests
+        run: python -m pytest -q tests/test_pursue_ica_stability_audit.py
+      - name: Run paired 500-iteration ICA stability reference 20
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python scripts/run_pursue_ica_stability_audit.py \
+            --output-dir results/pursue_ica_stability_paired_500_20 \
+            --max-iter 500
+      - name: Run paired 2000-iteration ICA stability sensitivity 20
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python scripts/run_pursue_ica_stability_audit.py \
+            --output-dir results/pursue_ica_stability_paired_2000_20 \
+            --max-iter 2000
