@@ -28,7 +28,7 @@ jobs:
       BASELINE_BRANCH: checkpoints/amica-sub-096-optimizer-baseline-13
       NEWTON_OFF_BRANCH: checkpoints/amica-sub-096-optimizer-newton-off-13
       A_OFF_BRANCH: checkpoints/amica-sub-096-optimizer-A-off-13
-      CAPTURE_ITERATION: "1362" # matched-cap diagnostic 15
+      CAPTURE_ITERATION: "1363" # matched-cap diagnostic 15
     steps:
       - name: Check out workflow definition
         uses: actions/checkout@v4
@@ -56,7 +56,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lily6485/mydemo
-          ref: 16a3593cd3f6bdb5736e1f1555a6a1157869c91b
+          ref: 135bbd70af4fe1157b1cfa73ba507c8106630ba6
           path: diagnostic-protocol
       - name: Check out historical Stage-4 log read-only
         uses: actions/checkout@v4
@@ -77,11 +77,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11.18"
-      - name: Prepare pending-update replay and 1362 diagnostic capture
+      - name: Prepare pending-update replay and 1363 diagnostic capture
         shell: bash
         env:
           AMICA_REPLAY_PENDING_UPDATE: "1"
-          AMICA_CAPTURE_ITERATION: "1362"
+          AMICA_CAPTURE_ITERATION: "1363"
           AMICA_DO_NEWTON: "1"
           AMICA_UPDATE_A: "1"
         run: |
@@ -324,11 +324,11 @@ jobs:
           print("MATCHED_CAP_INTERVENTION_ONLY_LRATE0=true")
           print("MATCHED_CAP_ALL_OTHER_CHECKPOINT_FILES_UNCHANGED=true")
           PY
-      - name: Run matched-cap Newton-off diagnostic to iteration 1362
+      - name: Run matched-cap Newton-off diagnostic to iteration 1363
         shell: bash
         env:
           AMICA_REPLAY_PENDING_UPDATE: "1"
-          AMICA_CAPTURE_ITERATION: "1362"
+          AMICA_CAPTURE_ITERATION: "1363"
           AMICA_DO_NEWTON: "0"
           AMICA_UPDATE_A: "1"
         run: |
@@ -339,7 +339,7 @@ jobs:
             --prep-json "$PREP_DIR/amica_preprocessing_metadata.json" \
             --output-dir "$STAGE_DIR/matched-cap-newton-off" \
             --indir "$WORK_DIR/matched-cap-previous" \
-            --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \
+            --threads 4 --stage-iterations 5 --total-iteration-cap 100000 \
             2>&1 | tee "$REPORT_DIR/matched-cap-newton-off-runner_stdout.json"
 
       - name: Collect diagnostic evidence even when runner validation fails
@@ -350,7 +350,7 @@ jobs:
           source="$STAGE_DIR/matched-cap-newton-off"
           destination="$REPORT_DIR/matched-cap-newton-off"
           mkdir -p "$destination"
-          for name in input.param amica_run.log diagnostic_capture_marker.txt optimizer_control_trace.txt optimizer_parameter_update_trace.txt; do
+          for name in input.param amica_run.log diagnostic_capture_marker.txt optimizer_control_trace.txt optimizer_parameter_update_trace.txt optimizer_update_diagnostics.txt; do
             if test -s "$source/$name"; then
               cp "$source/$name" "$destination/"
               echo "DIAGNOSTIC_EVIDENCE_COLLECTED=$name"
@@ -393,10 +393,10 @@ jobs:
           assert value(r"^\s*update_A\s+(\d+)",param)==1
           assert math.isclose(value(r"^\s*resume_lrate0\s+([0-9.Ee+-]+)",param),0.125,rel_tol=0,abs_tol=1e-15)
           assert math.isclose(value(r"resume_lrate0\s*=\s*([0-9.Ee+-]+)",log),0.125,rel_tol=0,abs_tol=1e-15)
-          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\s+1362\b",marker)
+          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\s+1363\b",marker)
           assert re.search(r"do_newton\s*=\s*0",log) and re.search(r"update_A\s*=\s*1",log)
           summary=json.loads((stage/"amica_stage_summary.json").read_text())
-          assert summary["optimizer_iteration_start"]==1358 and summary["optimizer_iteration_end"]==1362
+          assert summary["optimizer_iteration_start"]==1358 and summary["optimizer_iteration_end"]==1363
           assert summary["convergence_criteria_met"] is False
           assert summary["fit_usable_for_component_review"] is False
           assert summary["not_applied_to_connectivity"] is True
@@ -407,13 +407,15 @@ jobs:
               return [int(x.split()[1]) for x in path.read_text().splitlines() if x.lstrip().startswith(prefix+" ")]
           ci=iterations(stage/"optimizer_control_trace.txt","LL_CHECK")
           ui=iterations(stage/"optimizer_parameter_update_trace.txt","PARAM_UPDATE")
-          assert ci==list(range(1358,1363)),ci
-          assert ui==list(range(1358,1362)),ui
+          di=iterations(stage/"optimizer_update_diagnostics.txt","PARAM_PRE_RESCALE")
+          assert ci==list(range(1358,1364)),ci
+          assert ui==list(range(1358,1363)),ui
+          assert di==list(range(1358,1363)),di
           pattern=re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*(\S+)")
           records={}
           for line in log.splitlines():
               m=pattern.match(line)
-              if m and 1358<=int(m.group(1))<=1362:
+              if m and 1358<=int(m.group(1))<=1363:
                   nd_token=m.group(4).rstrip(",")
                   try:
                       nd_value=float(nd_token)
@@ -422,13 +424,13 @@ jobs:
                       # The full-precision finite value remains available in optimizer_control_trace.txt.
                       nd_value=None
                   records[str(int(m.group(1))) ]={"lrate":float(m.group(2)),"LL":float(m.group(3)),"nd":nd_value,"nd_log_token":nd_token}
-          assert set(records)=={str(i) for i in range(1358,1363)},records
-          assert records["1362"]["nd"] is None and set(records["1362"]["nd_log_token"])=={"*"}
+          assert set(records)=={str(i) for i in range(1358,1364)},records
+          assert records["1363"]["nd"] is None and set(records["1363"]["nd_log_token"])=={"*"}
           control_lines=[x.lstrip().split() for x in (stage/"optimizer_control_trace.txt").read_text().splitlines() if x.lstrip().startswith("LL_CHECK ")]
-          capture_control=[x for x in control_lines if int(x[1])==1362]
+          capture_control=[x for x in control_lines if int(x[1])==1363]
           assert len(capture_control)==1 and math.isfinite(float(capture_control[0][11])),capture_control
           audit=json.loads(Path("/tmp/sub096-matched-cap-audit.json").read_text())
-          report={"status":"pass","arm":"matched-cap-newton-off","do_newton":0,"update_A":1,"source_iteration":1358,"capture_iteration":1362,"capture_point":"after LL[1362], before update_params","intervention":audit,"resume_state":{k:summary["optimizer_state_values"][k] for k in ("lrate","lrate0","newtrate")},"records":records,"optimizer_trace_coverage":{"LL_CHECK":ci,"PARAM_UPDATE":ui},"convergence_criteria_met":False,"fit_usable_for_component_review":False,"not_for_connectivity":True,"checkpoint_resume_eligible":False}
+          report={"status":"pass","arm":"matched-cap-newton-off","do_newton":0,"update_A":1,"source_iteration":1358,"capture_iteration":1363,"capture_point":"after LL[1363], before update_params","intervention":audit,"resume_state":{k:summary["optimizer_state_values"][k] for k in ("lrate","lrate0","newtrate")},"records":records,"optimizer_trace_coverage":{"LL_CHECK":ci,"PARAM_UPDATE":ui,"PARAM_PRE_RESCALE":di},"convergence_criteria_met":False,"fit_usable_for_component_review":False,"not_for_connectivity":True,"checkpoint_resume_eligible":False}
           Path("report/sub096-matched-cap-newton-off-15/matched-cap-newton-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\n")
           print("MATCHED_CAP_NEWTON_OFF_VALIDATION=PASS")
           PY
