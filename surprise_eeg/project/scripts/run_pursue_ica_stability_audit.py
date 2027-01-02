@@ -34,7 +34,7 @@ FULL_SCALP_27 = [
 
 def classify_full_montage_channels(raw, channels_tsv: Path):
     """Select the original participant-specific 27-channel scalp montage."""
-    channel_meta = pd.read_csv(channels_tsv, sep="\\t", dtype=str).fillna("")
+    channel_meta = pd.read_csv(channels_tsv, sep="\t", dtype=str).fillna("")
     label_col = "name" if "name" in channel_meta.columns else "label"
     labels = channel_meta[label_col].astype(str).tolist()
     raw_by_key = {}
