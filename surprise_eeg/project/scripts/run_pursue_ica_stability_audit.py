@@ -123,6 +123,16 @@ def map_correlations(a, b):
     return aa.T @ bb
 
 
+def montage_channel_rename_map(channels, montage_names):
+    """Match channel labels to standard-montage spelling without changing order."""
+    lookup = {name.casefold(): name for name in montage_names}
+    missing = [name for name in channels if name.casefold() not in lookup]
+    if missing:
+        raise ValueError(f"Channels absent from standard montage: {missing}")
+    return {name: lookup[name.casefold()] for name in channels
+            if name != lookup[name.casefold()]}
+
+
 def matched_component_rows(subject, reference_seed, comparison_seed, corr):
     """Return one audit row per Hungarian-matched component pair."""
     corr = np.asarray(corr, dtype=float)
@@ -252,6 +262,9 @@ def main():
                 cmp_idx = row["comparison_component_index_0based"]
                 info = mne.create_info(ref_run["channels"], sfreq=500.0, ch_types="eeg")
                 montage = mne.channels.make_standard_montage("standard_1020")
+                rename_map = montage_channel_rename_map(ref_run["channels"], montage.ch_names)
+                if rename_map:
+                    info.rename_channels(rename_map)
                 info.set_montage(montage, on_missing="raise")
                 fig, axes = plt.subplots(1, 2, figsize=(10, 5))
                 mne.viz.plot_topomap(
