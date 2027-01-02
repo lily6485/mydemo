@@ -28,7 +28,7 @@ jobs:
       BASELINE_BRANCH: checkpoints/amica-sub-096-optimizer-baseline-13
       NEWTON_OFF_BRANCH: checkpoints/amica-sub-096-optimizer-newton-off-13
       A_OFF_BRANCH: checkpoints/amica-sub-096-optimizer-A-off-13
-      CAPTURE_ITERATION: "1363" # matched-cap diagnostic 15
+      CAPTURE_ITERATION: "1363" # matched-cap A-frozen ablation 16
     steps:
       - name: Check out workflow definition
         uses: actions/checkout@v4
@@ -82,7 +82,7 @@ jobs:
         env:
           AMICA_REPLAY_PENDING_UPDATE: "1"
           AMICA_CAPTURE_ITERATION: "1363"
-          AMICA_DO_NEWTON: "1"
+          AMICA_DO_NEWTON: "0"
           AMICA_UPDATE_A: "0"
         run: |
           set -euo pipefail
@@ -470,7 +470,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sub096-amica-matched-cap-A-off-diagnostic-15-report
+          name: sub096-amica-matched-cap-A-off-ablation-16-report
           path: report/sub096-matched-cap-A-off-16/
           if-no-files-found: warn
           retention-days: 7
