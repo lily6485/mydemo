@@ -1,7 +1,7 @@
 {
-  "experiment_name": "PURSUE public review artifact cleanup 20",
-  "artifact_id": 18454615743,
-  "reason": "Remove the remaining participant-level derived scalp topography review artifact from the public Actions run; retain aggregate-only outputs and keep human ICA review open.",
+  "experiment_name": "PURSUE public Actions artifact cleanup 20",
+  "artifact_id": 18455162600,
+  "reason": "Remove the newly regenerated participant-level derived scalp topography review artifact from the public Actions run; retain aggregate-only outputs and keep human ICA review open.",
   "requested_at": "2027-01-02",
-  "nonce": "delete-public-topography-artifact-18454615743-20270102"
+  "nonce": "delete-public-topography-artifact-18455162600-20270102"
 }
