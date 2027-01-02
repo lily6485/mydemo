@@ -56,7 +56,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lily6485/mydemo
-          ref: 0dc95cecc210faa171dd3292d12af1fcefc31501
+          ref: 16a3593cd3f6bdb5736e1f1555a6a1157869c91b
           path: diagnostic-protocol
       - name: Check out historical Stage-4 log read-only
         uses: actions/checkout@v4
@@ -318,11 +318,40 @@ jobs:
             --output-dir "$STAGE_DIR/matched-cap-newton-off" \
             --indir "$WORK_DIR/matched-cap-previous" \
             --threads 4 --stage-iterations 4 --total-iteration-cap 100000 \
-            | tee "$REPORT_DIR/matched-cap-newton-off-runner_stdout.json"
-          cp "$STAGE_DIR/matched-cap-newton-off/amica_run.log" "$REPORT_DIR/matched-cap-newton-off/"
-          cp "$STAGE_DIR/matched-cap-newton-off/diagnostic_capture_marker.txt" "$REPORT_DIR/matched-cap-newton-off/"
-          cp "$STAGE_DIR/matched-cap-newton-off/optimizer_control_trace.txt" "$REPORT_DIR/matched-cap-newton-off/"
-          cp "$STAGE_DIR/matched-cap-newton-off/optimizer_parameter_update_trace.txt" "$REPORT_DIR/matched-cap-newton-off/"
+            2>&1 | tee "$REPORT_DIR/matched-cap-newton-off-runner_stdout.json"
+
+      - name: Collect diagnostic evidence even when runner validation fails
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$STAGE_DIR/matched-cap-newton-off"
+          destination="$REPORT_DIR/matched-cap-newton-off"
+          mkdir -p "$destination"
+          for name in input.param amica_run.log diagnostic_capture_marker.txt optimizer_control_trace.txt optimizer_parameter_update_trace.txt; do
+            if test -s "$source/$name"; then
+              cp "$source/$name" "$destination/"
+              echo "DIAGNOSTIC_EVIDENCE_COLLECTED=$name"
+            else
+              echo "DIAGNOSTIC_EVIDENCE_NOT_PRESENT=$name"
+            fi
+          done
+          if test -s "$source/checkpoint_state.txt"; then
+            python - "$source/checkpoint_state.txt" "$destination/optimizer_state_at_capture.json" <<'PY'
+          import json, sys
+          fields = {}
+          for line in open(sys.argv[1], encoding="ascii"):
+              bits = line.split()
+              if len(bits) == 2:
+                  fields[bits[0]] = bits[1]
+          keep = ("completed_iter", "lrate", "lrate0", "newtrate", "numdecs", "numincs", "numrestarts", "numeigs")
+          json.dump({key: fields[key] for key in keep if key in fields}, open(sys.argv[2], "w"), indent=2)
+          PY
+            echo "DIAGNOSTIC_OPTIMIZER_STATE_SUMMARY_COLLECTED=true"
+          fi
+          if test -s "$source/amica_stage_summary.json"; then
+            cp "$source/amica_stage_summary.json" "$destination/"
+          fi
       - name: Validate matched-cap intervention and diagnostic capture
         shell: bash
         run: |
