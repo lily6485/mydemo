@@ -424,13 +424,13 @@ jobs:
                       # The full-precision finite value remains available in optimizer_control_trace.txt.
                       nd_value=None
                   records[str(int(m.group(1))) ]={"lrate":float(m.group(2)),"LL":float(m.group(3)),"nd":nd_value,"nd_log_token":nd_token}
-          assert set(records)=={str(i) for i in range(1358,1363)},records
+          assert set(records)=={str(i) for i in range(1358,1364)},records
           assert records["1363"]["nd"] is None and set(records["1363"]["nd_log_token"])=={"*"}
           control_lines=[x.lstrip().split() for x in (stage/"optimizer_control_trace.txt").read_text().splitlines() if x.lstrip().startswith("LL_CHECK ")]
           capture_control=[x for x in control_lines if int(x[1])==1363]
           assert len(capture_control)==1 and math.isfinite(float(capture_control[0][11])),capture_control
           audit=json.loads(Path("/tmp/sub096-matched-cap-audit.json").read_text())
-          report={"status":"pass","arm":"matched-cap-newton-off","do_newton":0,"update_A":1,"source_iteration":1358,"capture_iteration":1363,"capture_point":"after LL[1363], before update_params","intervention":audit,"resume_state":{k:summary["optimizer_state_values"][k] for k in ("lrate","lrate0","newtrate")},"records":records,"optimizer_trace_coverage":{"LL_CHECK":ci,"PARAM_UPDATE":ui},"convergence_criteria_met":False,"fit_usable_for_component_review":False,"not_for_connectivity":True,"checkpoint_resume_eligible":False}
+          report={"status":"pass","arm":"matched-cap-newton-off","do_newton":0,"update_A":1,"source_iteration":1358,"capture_iteration":1363,"capture_point":"after LL[1363], before update_params","intervention":audit,"resume_state":{k:summary["optimizer_state_values"][k] for k in ("lrate","lrate0","newtrate")},"records":records,"optimizer_trace_coverage":{"LL_CHECK":ci,"PARAM_UPDATE":ui,"PARAM_PRE_RESCALE":di},"convergence_criteria_met":False,"fit_usable_for_component_review":False,"not_for_connectivity":True,"checkpoint_resume_eligible":False}
           Path("report/sub096-matched-cap-newton-off-15/matched-cap-newton-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\n")
           print("MATCHED_CAP_NEWTON_OFF_VALIDATION=PASS")
           PY
