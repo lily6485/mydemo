@@ -56,7 +56,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lily6485/mydemo
-          ref: aa40a0964d1dd2d63e9c44f2618c72f6d2b4a86a
+          ref: 7d8bf86f575ccf14721b46973db22c80c300b9c8
           path: diagnostic-protocol
       - name: Check out historical Stage-4 log read-only
         uses: actions/checkout@v4
@@ -350,7 +350,7 @@ jobs:
           source="$STAGE_DIR/matched-cap-newton-off"
           destination="$REPORT_DIR/matched-cap-newton-off"
           mkdir -p "$destination"
-          for name in input.param amica_run.log diagnostic_capture_marker.txt optimizer_control_trace.txt optimizer_parameter_update_trace.txt optimizer_update_diagnostics.txt; do
+          for name in input.param amica_run.log diagnostic_capture_marker.txt optimizer_control_trace.txt optimizer_parameter_update_trace.txt optimizer_update_diagnostics.txt optimizer_A_gradient_trace.txt; do
             if test -s "$source/$name"; then
               cp "$source/$name" "$destination/"
               echo "DIAGNOSTIC_EVIDENCE_COLLECTED=$name"
@@ -408,9 +408,26 @@ jobs:
           ci=iterations(stage/"optimizer_control_trace.txt","LL_CHECK")
           ui=iterations(stage/"optimizer_parameter_update_trace.txt","PARAM_UPDATE")
           di=iterations(stage/"optimizer_update_diagnostics.txt","PARAM_PRE_RESCALE")
+          ag_path=stage/"optimizer_A_gradient_trace.txt"
+          ag=iterations(ag_path,"A_GRADIENT_SUMMARY")
           assert ci==list(range(1358,1364)),ci
           assert ui==list(range(1358,1363)),ui
           assert di==list(range(1358,1363)),di
+          assert ag==list(range(1358,1363)),ag
+          ag_components={}
+          for line in ag_path.read_text().splitlines():
+              fields=line.split()
+              if fields and fields[0]=="A_GRADIENT_COMPONENT":
+                  assert len(fields)==7,fields
+                  iteration=int(fields[1]); component=int(fields[2])
+                  values=[float(value) for value in fields[3:]]
+                  assert all(math.isfinite(value) and value>=0 for value in values),fields
+                  ag_components.setdefault(iteration,[]).append(component)
+          assert set(ag_components)==set(range(1358,1363)),ag_components.keys()
+          component_counts={iteration:len(ids) for iteration,ids in ag_components.items()}
+          assert len(set(component_counts.values()))==1 and next(iter(component_counts.values()))>0,component_counts
+          expected_components=list(range(1,next(iter(component_counts.values()))+1))
+          assert all(sorted(ids)==expected_components for ids in ag_components.values()),ag_components
           pattern=re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*(\S+)\s+nd\s*=\s*(\S+)")
           records={}
           for line in log.splitlines():
@@ -437,7 +454,7 @@ jobs:
           assert math.isfinite(float(capture_control[0][3])) and math.isfinite(float(capture_control[0][11])),capture_control
           assert records["1363"]["LL"] is None and set(records["1363"]["LL_log_token"])=={"*"}
           audit=json.loads(Path("/tmp/sub096-matched-cap-audit.json").read_text())
-          report={"status":"pass","arm":"matched-cap-newton-off","do_newton":0,"update_A":1,"source_iteration":1358,"capture_iteration":1363,"capture_point":"after LL[1363], before update_params","intervention":audit,"resume_state":{k:summary["optimizer_state_values"][k] for k in ("lrate","lrate0","newtrate")},"records":records,"optimizer_trace_coverage":{"LL_CHECK":ci,"PARAM_UPDATE":ui,"PARAM_PRE_RESCALE":di},"convergence_criteria_met":False,"fit_usable_for_component_review":False,"not_for_connectivity":True,"checkpoint_resume_eligible":False}
+          report={"status":"pass","arm":"matched-cap-newton-off","do_newton":0,"update_A":1,"source_iteration":1358,"capture_iteration":1363,"capture_point":"after LL[1363], before update_params","intervention":audit,"resume_state":{k:summary["optimizer_state_values"][k] for k in ("lrate","lrate0","newtrate")},"records":records,"optimizer_trace_coverage":{"LL_CHECK":ci,"PARAM_UPDATE":ui,"PARAM_PRE_RESCALE":di,"A_GRADIENT_SUMMARY":ag,"A_GRADIENT_COMPONENTS_PER_ITERATION":component_counts},"convergence_criteria_met":False,"fit_usable_for_component_review":False,"not_for_connectivity":True,"checkpoint_resume_eligible":False}
           Path("report/sub096-matched-cap-newton-off-15/matched-cap-newton-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\n")
           print("MATCHED_CAP_NEWTON_OFF_VALIDATION=PASS")
           PY
