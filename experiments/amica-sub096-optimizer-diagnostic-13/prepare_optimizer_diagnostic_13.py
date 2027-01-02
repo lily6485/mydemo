@@ -215,10 +215,16 @@ def patch_runner() -> None:
                 "Pending-update capture log must end at the preceding completed iteration "
                 f"(log={last_iteration['iteration']}, capture={capture_iter})"
             )
-        if int(saved_state["completed_iter"]) != capture_iter:
+        expected_state_iter = (
+            capture_iter
+            if patch_profile in {"current", "legacy_counter_migrated"}
+            else capture_iter - 1
+        )
+        if int(saved_state["completed_iter"]) != expected_state_iter:
             raise ValueError(
-                "Pending-update checkpoint state does not record the evaluated capture boundary "
-                f"(state={saved_state['completed_iter']}, capture={capture_iter})"
+                "Pending-update checkpoint state does not match the source patch's leave semantics "
+                f"(state={saved_state['completed_iter']}, expected={expected_state_iter}, "
+                f"patch={patch_profile}, capture={capture_iter})"
             )
         if capture_iter < 2 or not np.isfinite(ll[capture_iter - 1]) or ll[capture_iter - 1] == 0.0:
             raise ValueError("Pending-update capture LL value is absent or invalid")
@@ -254,6 +260,34 @@ def patch_runner() -> None:
     text = replace_once(
         text, old_iteration_validation, new_iteration_validation,
         "runtime-marker-gated pending-update LL/log validation",
+    )
+
+    old_reconcile_call = """    legacy_terminal_iteration_reconciled, state_iter_before_reconciliation = (
+        reconcile_legacy_terminal_iteration(
+            state_path, saved_state, completed, patch_profile, converged,
+            stop_reason, last_iteration, final_log_likelihood,
+        )
+    )
+"""
+    new_reconcile_call = """    if diagnostic_capture_exit:
+        legacy_terminal_iteration_reconciled = False
+        state_iter_before_reconciliation = int(saved_state[\"completed_iter\"])
+        print(
+            \"DIAGNOSTIC_PENDING_UPDATE_CHECKPOINT_STATE_LEFT_UNMODIFIED \"
+            f\"completed_iter={state_iter_before_reconciliation}\",
+            flush=True,
+        )
+    else:
+        legacy_terminal_iteration_reconciled, state_iter_before_reconciliation = (
+            reconcile_legacy_terminal_iteration(
+                state_path, saved_state, completed, patch_profile, converged,
+                stop_reason, last_iteration, final_log_likelihood,
+            )
+        )
+"""
+    text = replace_once(
+        text, old_reconcile_call, new_reconcile_call,
+        "preserve pending-update checkpoint state without legacy reconciliation",
     )
 
     old_capture_call = """    patch_rng_restore_at_optimizer_boundary(patched_source)
