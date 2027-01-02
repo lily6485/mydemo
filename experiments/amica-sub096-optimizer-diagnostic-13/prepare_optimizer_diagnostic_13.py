@@ -386,6 +386,7 @@ def patch_runner() -> None:
         b"optimizer_control_trace.txt",
         b"optimizer_parameter_update_trace.txt",
         b"optimizer_update_diagnostics.txt",
+        b"optimizer_A_gradient_trace.txt",
     )
     missing_binary_tokens = [token.decode("ascii") for token in required_binary_tokens if token not in binary_bytes]
     if missing_binary_tokens:
