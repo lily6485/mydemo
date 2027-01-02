@@ -55,3 +55,41 @@ def test_map_correlations_rejects_spatially_constant_maps():
     constant = np.ones((4, 2))
     with pytest.raises(ValueError, match="vary across channels"):
         map_correlations(constant, constant)
+
+
+def test_full_montage_classifier_selects_original_27_channels(tmp_path):
+    import pandas as pd
+    from types import SimpleNamespace
+    from scripts.run_pursue_ica_stability_audit import (
+        FULL_SCALP_27, classify_full_montage_channels,
+    )
+
+    names = FULL_SCALP_27 + ["TP9", "TP10", "HEOG_R", "HEOG_L", "VEOG_L"]
+    path = tmp_path / "channels.tsv"
+    pd.DataFrame({"name": names}).to_csv(path, sep="\\t", index=False)
+    scalp, eog, mapping, missing = classify_full_montage_channels(
+        SimpleNamespace(ch_names=names), path
+    )
+    assert scalp == FULL_SCALP_27
+    assert len(scalp) == 27
+    assert len(eog) == 3
+    assert mapping["TP9"] == "TP9"
+    assert mapping["TP10"] == "TP10"
+    assert missing == []
+
+
+def test_full_montage_classifier_rejects_missing_original_sensor(tmp_path):
+    import pandas as pd
+    import pytest
+    from types import SimpleNamespace
+    from scripts.run_pursue_ica_stability_audit import (
+        FULL_SCALP_27, classify_full_montage_channels,
+    )
+
+    names = [name for name in FULL_SCALP_27 if name != "FC3"] + [
+        "TP9", "TP10", "HEOG_R", "HEOG_L", "VEOG_L"
+    ]
+    path = tmp_path / "channels.tsv"
+    pd.DataFrame({"name": names}).to_csv(path, sep="\\t", index=False)
+    with pytest.raises(ValueError, match="original 27-channel montage"):
+        classify_full_montage_channels(SimpleNamespace(ch_names=names), path)
