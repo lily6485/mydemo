@@ -1,0 +1,34 @@
+name: PURSUE public Actions artifact cleanup 20
+
+on:
+  push:
+    branches:
+      - compute/pursue-ica-stability-audit-20
+    paths:
+      - "surprise_eeg/project/runs/pursue-public-artifact-cleanup-request-20.json"
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  delete-artifact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Delete requested public review artifact 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          ARTIFACT_ID="$(jq -r '.artifact_id' surprise_eeg/project/runs/pursue-public-artifact-cleanup-request-20.json)"
+          if ! [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]; then
+            echo "Invalid artifact_id in cleanup request"
+            exit 1
+          fi
+          gh api --silent -X DELETE "repos/$REPO/actions/artifacts/$ARTIFACT_ID"
+          if gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID" >/dev/null 2>&1; then
+            echo "Artifact still exists after deletion"
+            exit 1
+          fi
+          echo "Deleted public Actions artifact $ARTIFACT_ID"
