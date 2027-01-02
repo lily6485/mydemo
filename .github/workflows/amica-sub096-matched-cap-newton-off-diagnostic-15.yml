@@ -392,7 +392,7 @@ jobs:
           for line in log.splitlines():
               m=pattern.match(line)
               if m and 1358<=int(m.group(1))<=1362:
-                  nd_token=m.group(4)
+                  nd_token=m.group(4).rstrip(",")
                   try:
                       nd_value=float(nd_token)
                   except ValueError:
