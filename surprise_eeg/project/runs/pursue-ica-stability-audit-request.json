@@ -1,5 +1,5 @@
 {
-  "experiment_name": "PURSUE paired 500-versus-2000 iteration ICA decomposition hash audit 20",
+  "experiment_name": "PURSUE low-map topography review sheet 20",
   "mode": "paired_same_subject_same_seed_original_27_channel_montage_500_vs_2000_iteration_caps",
   "subjects": [
     "sub-1091",
@@ -20,11 +20,11 @@
   ],
   "n_fits": 30,
   "raw_or_trial_level_eeg_upload": false,
-  "request_nonce": "paired-fit-hash-audit-500-vs-2000-20270102",
+  "request_nonce": "low-map-topography-review-retry-20270102-1516",
   "montage": "participant-specific original 27-channel scalp montage in the same order as the full-cohort ICA export",
   "expected_n_channels": 27,
   "max_iter": 2000,
-  "note": "Run identical subject/seed/montage fits separately at max_iter 500 and 2000; export only per-fit decomposition and component-map SHA256 hashes plus aggregate map-matching diagnostics. No raw or trial-level EEG artifacts uploaded.",
+  "note": "Re-run paired 500 and 2000 max_iter ICA fits and export low-correlation (<0.80) side-by-side topography review PDFs plus TSV. Spatial review only; no AI labels, no component removal, no raw/trial EEG uploads.",
   "n_fits_per_condition": 30,
   "n_total_fits": 60,
   "iteration_caps": [
