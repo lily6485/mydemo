@@ -159,7 +159,7 @@ def component_diagnostics(sources: np.ndarray, sfreq: float, subject: str,
                               sep="\t", index=False)
 
 
-def process_subject(session: requests.Session, store: dict, out_root: Path, seed: int = SEED) -> dict:
+def process_subject(session: requests.Session, store: dict, out_root: Path, seed: int = SEED, channel_classifier=None) -> dict:
     subject = str(store["path"]).split("/")[0]
     with tempfile.TemporaryDirectory(prefix=f"pursue_ica_{subject}_") as tmp:
         tmp = Path(tmp)
@@ -182,7 +182,7 @@ def process_subject(session: requests.Session, store: dict, out_root: Path, seed
         sfreq = float(sidecar.get("SamplingFrequency", 0))
         if sfreq != 500.0 or abs(raw.info["sfreq"] - sfreq) > 1e-6:
             raise ValueError(f"{subject}: sampling-rate mismatch (raw={raw.info['sfreq']}, BIDS={sfreq})")
-        channel_result = classify_channels(raw, channels_path)
+        channel_result = (channel_classifier or classify_channels)(raw, channels_path)
         if len(channel_result) == 3:
             scalp, eog_channels, mapping = channel_result
             missing = []
