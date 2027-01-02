@@ -101,6 +101,17 @@ jobs:
           Components: main universe
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
           EOF
+          # The hosted Ubuntu 26.04 image opts into the amd64v3 architecture
+          # variant, but this historical snapshot does not publish that index.
+          # Keep package resolution on the portable amd64 archive; this changes
+          # index selection only, not the pinned package versions below.
+          sudo tee /etc/apt/apt.conf.d/99zz-amica-snapshot-index-policy >/dev/null <<'APTCONF'
+          APT::Architecture-Variants "";
+          Acquire::IndexTargets::deb::CNF::DefaultEnabled "false";
+          Acquire::Languages "none";
+          Acquire::Retries "3";
+          Acquire::https::Timeout "30";
+          APTCONF
           # Use an isolated APT source list and package index. Do not mix the runner's
           # newer live mirror (.2) with the checkpoint's pinned snapshot (.1).
           sudo mkdir -p /tmp/amica-apt-lists/partial
