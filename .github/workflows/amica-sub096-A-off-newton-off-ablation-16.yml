@@ -1,6 +1,9 @@
 name: AMICA sub-096 A-off Newton-off ablation 16
 
 on:
+  push:
+    branches:
+      - experiments/amica-sub096-A-off-newton-off-16
   workflow_dispatch:
 
 permissions:
