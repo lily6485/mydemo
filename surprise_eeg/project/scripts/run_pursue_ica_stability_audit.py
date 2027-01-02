@@ -16,13 +16,62 @@ import pandas as pd
 import requests
 from scipy.optimize import linear_sum_assignment
 
-from scripts.run_pursue_eeg_preprocessing import INDEX_URL, SOURCE_COMMIT, download
+from scripts.run_pursue_eeg_preprocessing import INDEX_URL, SOURCE_COMMIT, canonical_channel, download
 from scripts.run_pursue_ica_export import SEED, process_subject, safe_id
 
 HIGH_CONDITION = ["sub-1091", "sub-3062", "sub-3058", "sub-3060", "sub-3067"]
 LOW_CONDITION = ["sub-2110", "sub-1096", "sub-2073", "sub-3006", "sub-1050"]
 SUBJECTS = HIGH_CONDITION + LOW_CONDITION
 SEEDS = [20270101, 20270102, 20270103]
+# Exact 27-channel participant-specific montage used by the original full-cohort
+# ICA export (excluding TP9/TP10 mastoid reference electrodes).
+FULL_SCALP_27 = [
+    "FP1", "F3", "F7", "FC3", "C3", "C5", "P3", "P7", "PO7", "PO3",
+    "O1", "Oz", "Pz", "CPz", "FP2", "Fz", "F4", "F8", "FC4", "Cz",
+    "C4", "C6", "P4", "P8", "PO8", "PO4", "O2",
+]
+
+
+def classify_full_montage_channels(raw, channels_tsv: Path):
+    """Select the original participant-specific 27-channel scalp montage."""
+    channel_meta = pd.read_csv(channels_tsv, sep="\\t", dtype=str).fillna("")
+    label_col = "name" if "name" in channel_meta.columns else "label"
+    labels = channel_meta[label_col].astype(str).tolist()
+    raw_by_key = {}
+    for channel in raw.ch_names:
+        key = canonical_channel(channel)
+        if key in raw_by_key:
+            raise ValueError(f"Duplicate raw channel identity: {key}")
+        raw_by_key[key] = channel
+    bids_to_raw = {}
+    missing_bids = []
+    for label in labels:
+        key = canonical_channel(label)
+        if key not in raw_by_key:
+            missing_bids.append(label)
+        else:
+            bids_to_raw[label] = raw_by_key[key]
+    if missing_bids:
+        raise ValueError(f"BIDS channels absent from raw header: {missing_bids}")
+    eog_labels = {
+        label for label in labels
+        if canonical_channel(label) in {"heogl", "heogr", "veogl"}
+    }
+    eeg_labels = [label for label in labels if label not in eog_labels]
+    if len(eeg_labels) != 29 or len(eog_labels) != 3:
+        raise ValueError(f"Expected 29 EEG and 3 EOG labels, got {len(eeg_labels)} and {len(eog_labels)}")
+    eeg_by_key = {canonical_channel(label): bids_to_raw[label] for label in eeg_labels}
+    missing_scalp = [name for name in FULL_SCALP_27 if canonical_channel(name) not in eeg_by_key]
+    if missing_scalp:
+        raise ValueError(f"Selected subject lacks original 27-channel montage: {missing_scalp}")
+    scalp = [eeg_by_key[canonical_channel(name)] for name in FULL_SCALP_27]
+    eog_by_key = {canonical_channel(label): bids_to_raw[label] for label in eog_labels}
+    mapping = {
+        "HEOG_L": eog_by_key["heogl"], "HEOG_R": eog_by_key["heogr"],
+        "VEOG_L": eog_by_key["veogl"], "TP9": eeg_by_key["tp9"],
+        "TP10": eeg_by_key["tp10"], "FP2": eeg_by_key["fp2"],
+    }
+    return scalp, [bids_to_raw[label] for label in sorted(eog_labels)], mapping, []
 
 
 def event_complete(session, store):
@@ -98,7 +147,7 @@ def main():
             for seed in SEEDS:
                 out = root / str(seed)
                 out.mkdir(parents=True, exist_ok=True)
-                row = process_subject(session, store, out, seed=seed)
+                row = process_subject(session, store, out, seed=seed, channel_classifier=classify_full_montage_channels)
                 manifest_path = out / safe_id(subject) / f"{subject}_ica_manifest.json"
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                 if row.get("status") != "PASS":
@@ -155,7 +204,7 @@ def main():
             "subjects": SUBJECTS, "high_condition_group": HIGH_CONDITION,
             "low_condition_comparison_group": LOW_CONDITION, "seeds": SEEDS,
             "n_subjects": len(SUBJECTS), "n_fits": len(results),
-            "n_map_comparisons": len(matches),
+            "n_map_comparisons": len(matches),\n            "montage": "participant-specific original 27-channel scalp montage; exact original full-cohort export channel order",
             "matching": "Hungarian assignment maximizing absolute spatial map correlation; sign-invariant",
             "fit_diagnostics": "MNE n_iter recorded; reaching max_iter is a review flag, not proof of non-convergence",
             "raw_or_trial_level_eeg_uploaded": False,
