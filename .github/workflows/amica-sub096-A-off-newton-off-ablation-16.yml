@@ -434,7 +434,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sub096-amica-A-off-newton-off-ablation-16-report
-          path: report/sub096-A-off-newton-off-newton-off-15/
+          path: report/sub096-A-off-newton-off-16/
           if-no-files-found: warn
           retention-days: 7
 
