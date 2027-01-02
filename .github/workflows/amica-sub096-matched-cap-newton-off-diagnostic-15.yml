@@ -411,7 +411,7 @@ jobs:
           assert ci==list(range(1358,1364)),ci
           assert ui==list(range(1358,1363)),ui
           assert di==list(range(1358,1363)),di
-          pattern=re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*(\S+)")
+          pattern=re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*(\S+)\s+nd\s*=\s*(\S+)")
           records={}
           for line in log.splitlines():
               m=pattern.match(line)
