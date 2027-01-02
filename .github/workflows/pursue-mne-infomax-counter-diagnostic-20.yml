@@ -1,0 +1,38 @@
+name: PURSUE MNE Infomax iteration-counter diagnostic 20
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - compute/pursue-ica-stability-audit-20
+    paths:
+      - "surprise_eeg/project/scripts/diagnose_mne_infomax_counter_20.py"
+      - ".github/workflows/pursue-mne-infomax-counter-diagnostic-20.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-counter-diagnostic:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: surprise_eeg/project
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned MNE
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "mne==1.13.2" "numpy>=1.24"
+      - name: Run synthetic counter diagnostic
+        run: python scripts/diagnose_mne_infomax_counter_20.py
+      - name: Upload synthetic diagnostic JSON only
+        uses: actions/upload-artifact@v4
+        with:
+          name: pursue-mne-infomax-counter-diagnostic-20-${{ github.sha }}
+          path: surprise_eeg/project/mne_infomax_counter_diagnostic_20.json
+          if-no-files-found: error
+          retention-days: 30
