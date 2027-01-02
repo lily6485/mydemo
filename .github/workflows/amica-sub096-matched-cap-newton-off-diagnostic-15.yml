@@ -382,7 +382,7 @@ jobs:
           for name,digest in manifest.items():
               assert hashlib.sha256((stage/name).read_bytes()).hexdigest()==digest,name
           def iterations(path,prefix):
-              return [int(x.split()[1]) for x in path.read_text().splitlines() if x.startswith(prefix+" ")]
+              return [int(x.split()[1]) for x in path.read_text().splitlines() if x.lstrip().startswith(prefix+" ")]
           ci=iterations(stage/"optimizer_control_trace.txt","LL_CHECK")
           ui=iterations(stage/"optimizer_parameter_update_trace.txt","PARAM_UPDATE")
           assert ci==list(range(1358,1363)),ci
