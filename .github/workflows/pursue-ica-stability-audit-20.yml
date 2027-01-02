@@ -44,19 +44,28 @@ jobs:
           python -m pip install -e ".[eeg,dev]"
       - name: Run ICA stability unit tests
         run: python -m pytest -q tests/test_pursue_ica_stability_audit.py
-      - name: Run fixed-whitelist 2000-iteration ICA stability sensitivity audit 20
+      - name: Run paired 500-iteration ICA stability reference 20
         env:
           MPLBACKEND: Agg
         run: |
           python scripts/run_pursue_ica_stability_audit.py \
-            --output-dir results/pursue_ica_stability_audit_2000_iteration_20 \
+            --output-dir results/pursue_ica_stability_paired_500_20 \
+            --max-iter 500
+      - name: Run paired 2000-iteration ICA stability sensitivity 20
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python scripts/run_pursue_ica_stability_audit.py \
+            --output-dir results/pursue_ica_stability_paired_2000_20 \
             --max-iter 2000
-      - name: Upload aggregate fit and map-matching diagnostics only
+      - name: Upload paired fit-level hashes and aggregate map diagnostics only
         uses: actions/upload-artifact@v4
         with:
-          name: pursue-ica-stability-audit-2000-iteration-20-${{ github.sha }}
+          name: pursue-ica-stability-paired-500-vs-2000-20-${{ github.sha }}
           path: |
-            surprise_eeg/project/results/pursue_ica_stability_audit_2000_iteration_20/*.tsv
-            surprise_eeg/project/results/pursue_ica_stability_audit_2000_iteration_20/*.json
+            surprise_eeg/project/results/pursue_ica_stability_paired_500_20/*.tsv
+            surprise_eeg/project/results/pursue_ica_stability_paired_500_20/*.json
+            surprise_eeg/project/results/pursue_ica_stability_paired_2000_20/*.tsv
+            surprise_eeg/project/results/pursue_ica_stability_paired_2000_20/*.json
           if-no-files-found: error
           retention-days: 30
