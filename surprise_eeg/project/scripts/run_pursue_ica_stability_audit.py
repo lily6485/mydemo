@@ -223,6 +223,59 @@ def main():
                     "fraction_ge_0_80": float(np.mean(vals >= .80)),
                     "max_iter_reached": bool(ref["fit_reached_max_iter"] or run["fit_reached_max_iter"]),
                 })
+        # Export a blinded spatial-map review sheet for low-correlation pairs.
+        # This is not an artifact classifier and does not include AI triage labels.
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.backends.backend_pdf import PdfPages
+        import mne
+
+        low_rows = [
+            row for row in component_matches
+            if row["absolute_spatial_correlation"] < 0.80
+        ]
+        low_rows = sorted(
+            low_rows,
+            key=lambda row: (row["absolute_spatial_correlation"], row["subject"],
+                             row["reference_seed"], row["comparison_seed"])
+        )
+        low_tsv = args.output_dir / "pursue_ica_stability_low_map_matches_20.tsv"
+        pd.DataFrame(low_rows).to_csv(low_tsv, sep="\\t", index=False)
+        pdf_path = args.output_dir / "pursue_ica_stability_low_map_topographies_20.pdf"
+        with PdfPages(pdf_path) as pdf:
+            for row in low_rows:
+                subject_runs = [x for x in results if x["subject"] == row["subject"]]
+                ref_run = next(x for x in subject_runs if x["seed"] == row["reference_seed"])
+                cmp_run = next(x for x in subject_runs if x["seed"] == row["comparison_seed"])
+                ref_idx = row["reference_component_index_0based"]
+                cmp_idx = row["comparison_component_index_0based"]
+                info = mne.create_info(ref_run["channels"], sfreq=500.0, ch_types="eeg")
+                montage = mne.channels.make_standard_montage("standard_1020")
+                info.set_montage(montage, on_missing="raise")
+                fig, axes = plt.subplots(1, 2, figsize=(10, 5))
+                mne.viz.plot_topomap(
+                    ref_run["maps"][:, ref_idx], info, axes=axes[0],
+                    show=False, contours=6, sensors=True,
+                )
+                mne.viz.plot_topomap(
+                    cmp_run["maps"][:, cmp_idx], info, axes=axes[1],
+                    show=False, contours=6, sensors=True,
+                )
+                corr_value = row["absolute_spatial_correlation"]
+                fig.suptitle(
+                    f'{row["subject"]}: |r|={corr_value:.4f} '
+                    f'(reference seed {row["reference_seed"]}, component {ref_idx}; '
+                    f'comparison seed {row["comparison_seed"]}, component {cmp_idx})\\n'
+                    "Spatial maps only — not artifact/neural labels; approximate standard_1020 positions",
+                    fontsize=10,
+                )
+                axes[0].set_title("Reference fit")
+                axes[1].set_title("Comparison fit")
+                fig.tight_layout(rect=(0, 0, 1, 0.88))
+                pdf.savefig(fig)
+                plt.close(fig)
+
         fit_rows = [{
             k: v for k, v in x.items() if k not in {"channels", "maps"}
         } for x in results]
