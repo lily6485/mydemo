@@ -274,10 +274,10 @@ jobs:
                   raise SystemExit("Source/copy hash mismatch: "+name)
           state_path=dst/"checkpoint_state.txt"
           text=state_path.read_text()
-          m=re.findall(r"(?m)^lrate0\\s+(\\S+)\\s*$",text)
+          m=re.findall(r"(?m)^lrate0\s+(\S+)\s*$",text)
           if len(m)!=1 or not abs(float(m[0])-3.90625e-5)<1e-15:
               raise SystemExit("Unexpected source lrate0: "+repr(m))
-          changed,n=re.subn(r"(?m)^(lrate0\\s+)\\S+(\\s*)$",r"\\g<1>1.2500000000000000E-001\\g<2>",text)
+          changed,n=re.subn(r"(?m)^(lrate0\s+)\S+(\s*)$",r"\g<1>1.2500000000000000E-001\g<2>",text)
           if n!=1: raise SystemExit("Expected one lrate0 edit")
           state_path.write_text(changed)
           state={x.split()[0]:x.split()[1] for x in changed.splitlines() if len(x.split())==2}
@@ -286,7 +286,7 @@ jobs:
                   raise SystemExit("Unexpected changed checkpoint file: "+name)
           state_sha=sha(state_path)
           manifest["checkpoint_state.txt"]=state_sha
-          (dst/"sha256_manifest.json").write_text(json.dumps(manifest,indent=2)+"\\n")
+          (dst/"sha256_manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
           summary_path=dst/"amica_stage_summary.json"
           summary=json.loads(summary_path.read_text())
           if summary.get("optimizer_iteration_end")!=1358 or summary.get("convergence_criteria_met") is not False:
@@ -295,10 +295,10 @@ jobs:
           summary["output_sha256"]["checkpoint_state.txt"]=state_sha
           summary["optimizer_state_values"]["lrate0"]=state["lrate0"]
           summary["checkpoint_intervention"]={"type":"matched_learning_rate_cap","changed_field":"lrate0","before":m[0],"after":state["lrate0"],"not_exact_continuation":True,"not_for_connectivity":True}
-          summary_path.write_text(json.dumps(summary,indent=2)+"\\n")
+          summary_path.write_text(json.dumps(summary,indent=2)+"\n")
           audit={"schema":"amica-matched-cap-intervention-v1","source_iteration":1358,"source_manifest_sha256":sha(src/"sha256_manifest.json"),"source_state_sha256":original["checkpoint_state.txt"],"intervention_state_sha256":state_sha,"only_changed_checkpoint_field":"lrate0","before":m[0],"after":state["lrate0"],"all_other_manifested_files_unchanged":True,"model_arrays_rng_and_LL_unchanged":True,"do_newton":0,"update_A":1,"target_cap":0.125,"exact_continuation":False,"not_for_connectivity":True}
-          Path("/tmp/sub096-matched-cap-audit.json").write_text(json.dumps(audit,indent=2)+"\\n")
-          Path("report/sub096-matched-cap-newton-off-15/matched-cap-newton-off/intervention_audit.json").write_text(json.dumps(audit,indent=2)+"\\n")
+          Path("/tmp/sub096-matched-cap-audit.json").write_text(json.dumps(audit,indent=2)+"\n")
+          Path("report/sub096-matched-cap-newton-off-15/matched-cap-newton-off/intervention_audit.json").write_text(json.dumps(audit,indent=2)+"\n")
           print("MATCHED_CAP_INTERVENTION_ONLY_LRATE0=true")
           print("MATCHED_CAP_ALL_OTHER_CHECKPOINT_FILES_UNCHANGED=true")
           PY
@@ -331,12 +331,12 @@ jobs:
               m=re.search(pattern,text,re.I|re.M)
               if not m: raise SystemExit("Missing required runtime value: "+pattern)
               return float(m.group(1))
-          assert value(r"^\\s*do_newton\\s+(\\d+)",param)==0
-          assert value(r"^\\s*update_A\\s+(\\d+)",param)==1
-          assert math.isclose(value(r"^\\s*resume_lrate0\\s+([0-9.Ee+-]+)",param),0.125,rel_tol=0,abs_tol=1e-15)
-          assert math.isclose(value(r"resume_lrate0\\s*=\\s*([0-9.Ee+-]+)",log),0.125,rel_tol=0,abs_tol=1e-15)
-          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\\s+1362\\b",marker)
-          assert re.search(r"do_newton\\s*=\\s*0",log) and re.search(r"update_A\\s*=\\s*1",log)
+          assert value(r"^\s*do_newton\s+(\d+)",param)==0
+          assert value(r"^\s*update_A\s+(\d+)",param)==1
+          assert math.isclose(value(r"^\s*resume_lrate0\s+([0-9.Ee+-]+)",param),0.125,rel_tol=0,abs_tol=1e-15)
+          assert math.isclose(value(r"resume_lrate0\s*=\s*([0-9.Ee+-]+)",log),0.125,rel_tol=0,abs_tol=1e-15)
+          assert re.search(r"DIAGNOSTIC_CAPTURE_AFTER_LL_BEFORE_UPDATE iteration\s+1362\b",marker)
+          assert re.search(r"do_newton\s*=\s*0",log) and re.search(r"update_A\s*=\s*1",log)
           summary=json.loads((stage/"amica_stage_summary.json").read_text())
           assert summary["optimizer_iteration_start"]==1358 and summary["optimizer_iteration_end"]==1362
           assert summary["convergence_criteria_met"] is False
@@ -351,7 +351,7 @@ jobs:
           ui=iterations(stage/"optimizer_parameter_update_trace.txt","PARAM_UPDATE")
           assert ci==list(range(1358,1363)),ci
           assert ui==list(range(1358,1362)),ui
-          pattern=re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*([0-9.Ee+-]+)")
+          pattern=re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
           records={}
           for line in log.splitlines():
               m=pattern.match(line)
@@ -360,7 +360,7 @@ jobs:
           assert set(records)=={str(i) for i in range(1358,1363)},records
           audit=json.loads(Path("/tmp/sub096-matched-cap-audit.json").read_text())
           report={"status":"pass","arm":"matched-cap-newton-off","do_newton":0,"update_A":1,"source_iteration":1358,"capture_iteration":1362,"capture_point":"after LL[1362], before update_params","intervention":audit,"resume_state":{k:summary["optimizer_state_values"][k] for k in ("lrate","lrate0","newtrate")},"records":records,"optimizer_trace_coverage":{"LL_CHECK":ci,"PARAM_UPDATE":ui},"convergence_criteria_met":False,"fit_usable_for_component_review":False,"not_for_connectivity":True,"checkpoint_resume_eligible":False}
-          Path("report/sub096-matched-cap-newton-off-15/matched-cap-newton-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\\n")
+          Path("report/sub096-matched-cap-newton-off-15/matched-cap-newton-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\n")
           print("MATCHED_CAP_NEWTON_OFF_VALIDATION=PASS")
           PY
       - name: Remove raw EEG, FDT and temporary executable outputs
