@@ -387,24 +387,24 @@ jobs:
           ui=iterations(stage/"optimizer_parameter_update_trace.txt","PARAM_UPDATE")
           assert ci==list(range(1358,1363)),ci
           assert ui==list(range(1358,1362)),ui
-          pattern=re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*([0-9.Ee+-]+)")
+          pattern=re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*(\\S+)")
           records={}
           for line in log.splitlines():
               m=pattern.match(line)
+              if m and 1358<=int(m.group(1))<=1362:
                   nd_token=m.group(4)
                   try:
                       nd_value=float(nd_token)
-          assert records["1362"]["nd"] is None and set(records["1362"]["nd_log_token"])=={"*"}
-          control_lines=[x.lstrip().split() for x in (stage/"optimizer_control_trace.txt").read_text().splitlines() if x.lstrip().startswith("LL_CHECK ")]
-          capture_control=[x for x in control_lines if int(x[1])==1362]
-          assert len(capture_control)==1 and math.isfinite(float(capture_control[0][11])),capture_control
                   except ValueError:
                       # Fortran prints asterisks when the fixed-width nd field overflows.
                       # The full-precision finite value remains available in optimizer_control_trace.txt.
                       nd_value=None
-              if m and 1358<=int(m.group(1))<=1362:
-                  records[str(int(m.group(1))) ]={"lrate":float(m.group(2)),"LL":float(m.group(3)),"nd":float(m.group(4))}
+                  records[str(int(m.group(1))) ]={"lrate":float(m.group(2)),"LL":float(m.group(3)),"nd":nd_value,"nd_log_token":nd_token}
           assert set(records)=={str(i) for i in range(1358,1363)},records
+          assert records["1362"]["nd"] is None and set(records["1362"]["nd_log_token"])=={"*"}
+          control_lines=[x.lstrip().split() for x in (stage/"optimizer_control_trace.txt").read_text().splitlines() if x.lstrip().startswith("LL_CHECK ")]
+          capture_control=[x for x in control_lines if int(x[1])==1362]
+          assert len(capture_control)==1 and math.isfinite(float(capture_control[0][11])),capture_control
           audit=json.loads(Path("/tmp/sub096-matched-cap-audit.json").read_text())
           report={"status":"pass","arm":"matched-cap-newton-off","do_newton":0,"update_A":1,"source_iteration":1358,"capture_iteration":1362,"capture_point":"after LL[1362], before update_params","intervention":audit,"resume_state":{k:summary["optimizer_state_values"][k] for k in ("lrate","lrate0","newtrate")},"records":records,"optimizer_trace_coverage":{"LL_CHECK":ci,"PARAM_UPDATE":ui},"convergence_criteria_met":False,"fit_usable_for_component_review":False,"not_for_connectivity":True,"checkpoint_resume_eligible":False}
           Path("report/sub096-matched-cap-newton-off-15/matched-cap-newton-off/diagnostic_validation.json").write_text(json.dumps(report,indent=2)+"\n")
