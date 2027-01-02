@@ -123,6 +123,26 @@ def map_correlations(a, b):
     return aa.T @ bb
 
 
+def matched_component_rows(subject, reference_seed, comparison_seed, corr):
+    """Return one audit row per Hungarian-matched component pair."""
+    corr = np.asarray(corr, dtype=float)
+    if corr.ndim != 2 or not np.isfinite(corr).all():
+        raise ValueError("Correlation matrix must be finite and 2-D")
+    rows, cols = linear_sum_assignment(-np.abs(corr))
+    return [
+        {
+            "subject": subject,
+            "reference_seed": int(reference_seed),
+            "comparison_seed": int(comparison_seed),
+            "reference_component_index_0based": int(i),
+            "comparison_component_index_0based": int(j),
+            "signed_spatial_correlation": float(corr[i, j]),
+            "absolute_spatial_correlation": float(abs(corr[i, j])),
+        }
+        for i, j in zip(rows, cols)
+    ]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", type=Path, required=True)
@@ -176,6 +196,7 @@ def main():
                 })
 
         matches = []
+        component_matches = []
         for subject in SUBJECTS:
             subject_runs = [x for x in results if x["subject"] == subject]
             ref = next(x for x in subject_runs if x["seed"] == SEEDS[0])
@@ -185,8 +206,13 @@ def main():
                 if run["channels"] != ref["channels"] or run["rank"] != ref["rank"]:
                     raise ValueError(f"{subject}: channel/rank mismatch across seeds")
                 corr = map_correlations(ref["maps"], run["maps"])
-                rows, cols = linear_sum_assignment(-np.abs(corr))
-                vals = np.abs(corr[rows, cols])
+                matched_rows = matched_component_rows(
+                    subject, SEEDS[0], run["seed"], corr
+                )
+                component_matches.extend(matched_rows)
+                vals = np.asarray([
+                    row["absolute_spatial_correlation"] for row in matched_rows
+                ], dtype=float)
                 matches.append({
                     "subject": subject, "reference_seed": SEEDS[0], "comparison_seed": run["seed"],
                     "n_matched_components": len(vals),
@@ -204,6 +230,10 @@ def main():
                                       sep="\t", index=False)
         pd.DataFrame(matches).to_csv(args.output_dir / "pursue_ica_stability_map_matching_20.tsv",
                                      sep="\t", index=False)
+        pd.DataFrame(component_matches).to_csv(
+            args.output_dir / "pursue_ica_stability_component_matches_20.tsv",
+            sep="\t", index=False,
+        )
         report = {
             "experiment_name": f"PURSUE selected-subject multi-seed ICA stability audit {args.max_iter}-iteration sensitivity 20",
             "max_iter": int(args.max_iter),
