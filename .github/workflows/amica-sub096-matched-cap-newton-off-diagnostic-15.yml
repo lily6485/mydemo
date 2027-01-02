@@ -1,0 +1,10 @@
+name: AMICA sub-096 matched-cap Newton-off diagnostic 15
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Matched-cap workflow scaffold; no training is started by commit."
