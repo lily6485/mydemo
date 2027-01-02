@@ -125,7 +125,10 @@ def map_correlations(a, b):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--max-iter", type=int, default=500)
     args = parser.parse_args()
+    if args.max_iter < 1:
+        parser.error("--max-iter must be a positive integer")
     args.output_dir.mkdir(parents=True, exist_ok=True)
     session = requests.Session()
     session.headers.update({"User-Agent": "CogSci2027-PURSUE-ICA-stability-20/1.0"})
@@ -147,7 +150,7 @@ def main():
             for seed in SEEDS:
                 out = root / str(seed)
                 out.mkdir(parents=True, exist_ok=True)
-                row = process_subject(session, store, out, seed=seed, channel_classifier=classify_full_montage_channels)
+                row = process_subject(session, store, out, seed=seed, channel_classifier=classify_full_montage_channels, max_iter=args.max_iter)
                 manifest_path = out / safe_id(subject) / f"{subject}_ica_manifest.json"
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                 if row.get("status") != "PASS":
@@ -199,7 +202,8 @@ def main():
         pd.DataFrame(matches).to_csv(args.output_dir / "pursue_ica_stability_map_matching_20.tsv",
                                      sep="\t", index=False)
         report = {
-            "experiment_name": "PURSUE selected-subject multi-seed ICA stability audit 20",
+            "experiment_name": f"PURSUE selected-subject multi-seed ICA stability audit {args.max_iter}-iteration sensitivity 20",
+            "max_iter": int(args.max_iter),
             "status": "PASS" if len(results) == len(SUBJECTS) * len(SEEDS) else "FAIL",
             "subjects": SUBJECTS, "high_condition_group": HIGH_CONDITION,
             "low_condition_comparison_group": LOW_CONDITION, "seeds": SEEDS,

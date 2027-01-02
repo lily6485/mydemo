@@ -44,18 +44,19 @@ jobs:
           python -m pip install -e ".[eeg,dev]"
       - name: Run ICA stability unit tests
         run: python -m pytest -q tests/test_pursue_ica_stability_audit.py
-      - name: Run fixed-whitelist multi-seed ICA stability audit
+      - name: Run fixed-whitelist 2000-iteration ICA stability sensitivity audit 20
         env:
           MPLBACKEND: Agg
         run: |
           python scripts/run_pursue_ica_stability_audit.py \
-            --output-dir results/pursue_ica_stability_audit_20
+            --output-dir results/pursue_ica_stability_audit_2000_iteration_20 \
+            --max-iter 2000
       - name: Upload aggregate fit and map-matching diagnostics only
         uses: actions/upload-artifact@v4
         with:
-          name: pursue-ica-stability-audit-20-${{ github.sha }}
+          name: pursue-ica-stability-audit-2000-iteration-20-${{ github.sha }}
           path: |
-            surprise_eeg/project/results/pursue_ica_stability_audit_20/*.tsv
-            surprise_eeg/project/results/pursue_ica_stability_audit_20/*.json
+            surprise_eeg/project/results/pursue_ica_stability_audit_2000_iteration_20/*.tsv
+            surprise_eeg/project/results/pursue_ica_stability_audit_2000_iteration_20/*.json
           if-no-files-found: error
           retention-days: 30

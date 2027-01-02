@@ -159,7 +159,7 @@ def component_diagnostics(sources: np.ndarray, sfreq: float, subject: str,
                               sep="\t", index=False)
 
 
-def process_subject(session: requests.Session, store: dict, out_root: Path, seed: int = SEED, channel_classifier=None) -> dict:
+def process_subject(session: requests.Session, store: dict, out_root: Path, seed: int = SEED, channel_classifier=None, max_iter: int = 500) -> dict:
     subject = str(store["path"]).split("/")[0]
     with tempfile.TemporaryDirectory(prefix=f"pursue_ica_{subject}_") as tmp:
         tmp = Path(tmp)
@@ -227,7 +227,7 @@ def process_subject(session: requests.Session, store: dict, out_root: Path, seed
             raise ValueError(f"{subject}: estimated EEG rank too small: {rank}")
         ica = mne.preprocessing.ICA(
             n_components=rank, method="infomax", fit_params={"extended": True},
-            random_state=int(seed), max_iter=500, verbose="ERROR",
+            random_state=int(seed), max_iter=int(max_iter), verbose="ERROR",
         )
         ica.fit(eeg, picks="eeg", reject_by_annotation=True, verbose="ERROR")
         sources = ica.get_sources(eeg).get_data()
@@ -273,8 +273,8 @@ def process_subject(session: requests.Session, store: dict, out_root: Path, seed
             "continuous_bad_segment_handling": "Only inter-stimulus gaps >4 s are annotated BAD_block_break and excluded from ICA fit; no amplitude-based rejection",
             "analysis_preprocessing_filter": "4th-order Butterworth IIR, zero-phase, 0.1–30 Hz in separate pre-ICA P3 pipeline",
             "ica_method": "MNE Infomax extended=True",
-            "random_state": int(seed), "max_iter": 500,
-            "n_iter": int(ica.n_iter_), "fit_reached_max_iter": bool(int(ica.n_iter_) >= 500),
+            "random_state": int(seed), "max_iter": int(max_iter),
+            "n_iter": int(ica.n_iter_), "fit_reached_max_iter": bool(int(ica.n_iter_) >= int(max_iter)),
             "estimated_eeg_rank": rank, "fit_n_components": int(ica.n_components_),
             "fit_samples": int(eeg.n_times), "fit_duration_s": float(eeg.n_times / sfreq),
             "montage_source": montage_source,
