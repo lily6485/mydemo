@@ -1,0 +1,7 @@
+{
+  "experiment_name": "PURSUE public review artifact cleanup 20",
+  "artifact_id": 18453384165,
+  "reason": "Remove participant-level derived scalp topography PDFs from public Actions artifact after local validation; preserve only private documentation of aggregate findings.",
+  "requested_at": "2027-01-02",
+  "nonce": "delete-public-topography-artifact-18453384165-20270102"
+}
