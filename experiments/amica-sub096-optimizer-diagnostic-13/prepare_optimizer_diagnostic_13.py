@@ -136,7 +136,7 @@ def patch_helper() -> None:
         "        \"optimizer_control_trace.txt\",",
         "        \"optimizer_parameter_update_trace.txt\",",
         "        \"optimizer_update_diagnostics.txt\",",
-        "        \"optimizer_A_gradient_trace.txt\",",,
+        "        \"optimizer_A_gradient_trace.txt\",",
         "        f\"if (iter == {capture_iter}) then\",",
         "    )",
         "    missing = [token for token in required if token not in verified]",
