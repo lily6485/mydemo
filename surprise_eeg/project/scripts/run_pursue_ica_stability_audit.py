@@ -241,7 +241,7 @@ def main():
                              row["reference_seed"], row["comparison_seed"])
         )
         low_tsv = args.output_dir / "pursue_ica_stability_low_map_matches_20.tsv"
-        pd.DataFrame(low_rows).to_csv(low_tsv, sep="\\t", index=False)
+        pd.DataFrame(low_rows).to_csv(low_tsv, sep="\t", index=False)
         pdf_path = args.output_dir / "pursue_ica_stability_low_map_topographies_20.pdf"
         with PdfPages(pdf_path) as pdf:
             for row in low_rows:
@@ -266,7 +266,7 @@ def main():
                 fig.suptitle(
                     f'{row["subject"]}: |r|={corr_value:.4f} '
                     f'(reference seed {row["reference_seed"]}, component {ref_idx}; '
-                    f'comparison seed {row["comparison_seed"]}, component {cmp_idx})\\n'
+                    f'comparison seed {row["comparison_seed"]}, component {cmp_idx})\n'
                     "Spatial maps only — not artifact/neural labels; approximate standard_1020 positions",
                     fontsize=10,
                 )
