@@ -215,11 +215,12 @@ def patch_runner() -> None:
                 "Pending-update capture log must end at the preceding completed iteration "
                 f"(log={last_iteration['iteration']}, capture={capture_iter})"
             )
-        expected_state_iter = (
-            capture_iter
-            if patch_profile in {"current", "legacy_counter_migrated"}
-            else capture_iter - 1
-        )
+        if patch_profile in {"current", "legacy_counter_migrated"}:
+            expected_state_iter = capture_iter
+        elif patch_profile == "legacy":
+            expected_state_iter = capture_iter - 1
+        else:
+            raise ValueError(f"Unsupported patch profile for pending-update capture: {patch_profile}")
         if int(saved_state["completed_iter"]) != expected_state_iter:
             raise ValueError(
                 "Pending-update checkpoint state does not match the source patch's leave semantics "
