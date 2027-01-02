@@ -95,3 +95,25 @@ def test_full_montage_classifier_rejects_missing_original_sensor(tmp_path):
     pd.DataFrame({"name": names}).to_csv(path, sep="\t", index=False)
     with pytest.raises(ValueError, match="original 27-channel montage"):
         classify_full_montage_channels(SimpleNamespace(ch_names=names), path)
+
+
+def test_matched_component_rows_preserves_component_indices_and_signed_values():
+    from scripts.run_pursue_ica_stability_audit import matched_component_rows
+
+    corr = np.array([
+        [-0.99, 0.10, 0.00],
+        [0.05, 0.92, 0.10],
+        [0.00, 0.10, -0.81],
+    ])
+    rows = matched_component_rows("sub-1", 11, 22, corr)
+    assert len(rows) == 3
+    assert [r["reference_component_index_0based"] for r in rows] == [0, 1, 2]
+    assert [r["comparison_component_index_0based"] for r in rows] == [0, 1, 2]
+    assert np.allclose(
+        [r["signed_spatial_correlation"] for r in rows],
+        [-0.99, 0.92, -0.81],
+    )
+    assert np.allclose(
+        [r["absolute_spatial_correlation"] for r in rows],
+        [0.99, 0.92, 0.81],
+    )
