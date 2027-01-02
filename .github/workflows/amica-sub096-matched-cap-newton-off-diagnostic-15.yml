@@ -95,10 +95,21 @@ jobs:
           # The hosted runner image is newer; pin binutils from the Ubuntu snapshot rather than
           # silently accepting a newer toolchain package.
           sudo tee /tmp/amica-repro-snapshot.sources >/dev/null <<'EOF'
+          # Keep universe enabled for the pinned git-annex, OpenBLAS, and OpenMPI
+          # packages, which are published in the resolute release pocket. The
+          # 20261214 snapshot returns 404 for universe indexes in updates/security,
+          # so request only main from those pockets rather than treating absent
+          # optional component indexes as required.
           Types: deb
           URIs: https://snapshot.ubuntu.com/ubuntu/20261214T000000Z
-          Suites: resolute resolute-updates resolute-security
+          Suites: resolute
           Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: https://snapshot.ubuntu.com/ubuntu/20261214T000000Z
+          Suites: resolute-updates resolute-security
+          Components: main
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
           EOF
           # The hosted Ubuntu 26.04 image opts into the amd64v3 architecture
