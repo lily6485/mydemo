@@ -231,9 +231,45 @@ def patch_runner() -> None:
                 f"Pending-update LL history ends at {completed}, expected capture iteration {capture_iter}"
             )
         if int(last_iteration["iteration"]) != capture_iter - 1:
-            raise ValueError(
-                "Pending-update capture log must end at the preceding completed iteration "
-                f"(log={last_iteration['iteration']}, capture={capture_iter})"
+            # The fixed-width Fortran summary line can overflow LL/nd fields to
+            # asterisks during a divergent diagnostic. The independent control
+            # trace retains full-precision values; use it only after validating
+            # the preceding LL against the binary LL history.
+            control_path = outdir / "optimizer_control_trace.txt"
+            if not control_path.is_file():
+                raise ValueError(
+                    "Pending-update capture log overflowed and the control trace is absent"
+                )
+            control_rows = []
+            for row in control_path.read_text(encoding="ascii", errors="replace").splitlines():
+                fields = row.split()
+                if len(fields) == 12 and fields[0] == "LL_CHECK" and fields[1] == str(capture_iter - 1):
+                    control_rows.append(fields)
+            if len(control_rows) != 1:
+                raise ValueError(
+                    "Pending-update capture requires exactly one preceding LL_CHECK trace row "
+                    f"(found={len(control_rows)}, iteration={capture_iter - 1})"
+                )
+            trace_row = control_rows[0]
+            trace_ll = float(trace_row[3])
+            trace_nd = float(trace_row[11])
+            if not math.isfinite(trace_ll) or not math.isfinite(trace_nd):
+                raise ValueError("Preceding LL_CHECK control trace contains non-finite values")
+            history_preceding_ll = float(ll[capture_iter - 2])
+            if not math.isclose(trace_ll, history_preceding_ll, rel_tol=1e-8, abs_tol=1e-10):
+                raise ValueError(
+                    "Preceding LL_CHECK trace does not match the binary LL-history entry"
+                )
+            last_iteration = {
+                "iteration": capture_iter - 1,
+                "learning_rate": float(trace_row[4]),
+                "log_likelihood": trace_ll,
+                "nd_update_norm": trace_nd,
+            }
+            print(
+                "DIAGNOSTIC_PENDING_UPDATE_LOG_OVERFLOW_RECONCILED_FROM_CONTROL_TRACE "
+                f"iteration={capture_iter - 1}",
+                flush=True,
             )
         if patch_profile in {"current", "legacy_counter_migrated"}:
             expected_state_iter = capture_iter
