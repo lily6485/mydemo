@@ -153,6 +153,48 @@ def matched_component_rows(subject, reference_seed, comparison_seed, corr):
     ]
 
 
+def summarize_recurrent_low_matches(component_matches, thresholds=(0.70, 0.80, 0.90)):
+    """Summarize recurrence across the two reference-seed comparisons without exposing subject rows."""
+    frame = pd.DataFrame(component_matches)
+    required = {
+        "subject", "reference_component_index_0based",
+        "comparison_seed", "absolute_spatial_correlation",
+    }
+    if not required.issubset(frame.columns):
+        raise ValueError(f"Component-match rows missing fields: {sorted(required - set(frame.columns))}")
+    if frame.empty:
+        raise ValueError("No component-match rows supplied")
+    if not np.isfinite(frame["absolute_spatial_correlation"].to_numpy(dtype=float)).all():
+        raise ValueError("Component-match correlations must be finite")
+    if ((frame["absolute_spatial_correlation"] < 0) |
+            (frame["absolute_spatial_correlation"] > 1)).any():
+        raise ValueError("Absolute correlations must lie in [0, 1]")
+    key = ["subject", "reference_component_index_0based"]
+    counts = frame.groupby(key, dropna=False)["comparison_seed"].nunique()
+    if not (counts == 2).all():
+        raise ValueError("Each reference component must have exactly two comparison seeds")
+    wide = frame.pivot(index=key, columns="comparison_seed",
+                       values="absolute_spatial_correlation")
+    if wide.isna().any().any() or wide.shape[1] != 2:
+        raise ValueError("Each reference component must have two finite matched correlations")
+    out = {
+        "n_reference_components": int(len(wide)),
+        "n_comparison_pairs": int(len(frame)),
+        "n_comparison_seeds_per_reference_component": 2,
+        "thresholds": {},
+        "disclosure": "Aggregate counts only; no subject- or component-level rows exported.",
+    }
+    for threshold in thresholds:
+        low_count = (wide < float(threshold)).sum(axis=1)
+        out["thresholds"][f"{float(threshold):.2f}"] = {
+            "recurrent_low_both_comparisons": int((low_count == 2).sum()),
+            "single_comparison_low": int((low_count == 1).sum()),
+            "no_low_comparison": int((low_count == 0).sum()),
+            "total_reference_components": int(len(wide)),
+        }
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", type=Path, required=True)
@@ -233,73 +275,9 @@ def main():
                     "fraction_ge_0_80": float(np.mean(vals >= .80)),
                     "max_iter_reached": bool(ref["fit_reached_max_iter"] or run["fit_reached_max_iter"]),
                 })
-        # Export a blinded spatial-map review sheet for low-correlation pairs.
-        # This is not an artifact classifier and does not include AI triage labels.
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        from matplotlib.backends.backend_pdf import PdfPages
-        import mne
-
-        low_rows = [
-            row for row in component_matches
-            if row["absolute_spatial_correlation"] < 0.80
-        ]
-        low_rows = sorted(
-            low_rows,
-            key=lambda row: (row["absolute_spatial_correlation"], row["subject"],
-                             row["reference_seed"], row["comparison_seed"])
-        )
-        low_tsv = args.output_dir / "pursue_ica_stability_low_map_matches_20.tsv"
-        pd.DataFrame(low_rows).to_csv(low_tsv, sep="\t", index=False)
-        pdf_path = args.output_dir / "pursue_ica_stability_low_map_topographies_20.pdf"
-        with PdfPages(pdf_path) as pdf:
-            for row in low_rows:
-                subject_runs = [x for x in results if x["subject"] == row["subject"]]
-                ref_run = next(x for x in subject_runs if x["seed"] == row["reference_seed"])
-                cmp_run = next(x for x in subject_runs if x["seed"] == row["comparison_seed"])
-                ref_idx = row["reference_component_index_0based"]
-                cmp_idx = row["comparison_component_index_0based"]
-                info = mne.create_info(ref_run["channels"], sfreq=500.0, ch_types="eeg")
-                montage = mne.channels.make_standard_montage("standard_1020")
-                rename_map = montage_channel_rename_map(ref_run["channels"], montage.ch_names)
-                if rename_map:
-                    info.rename_channels(rename_map)
-                info.set_montage(montage, on_missing="raise")
-                fig, axes = plt.subplots(1, 2, figsize=(10, 5))
-                mne.viz.plot_topomap(
-                    ref_run["maps"][:, ref_idx], info, axes=axes[0],
-                    show=False, contours=6, sensors=True,
-                )
-                mne.viz.plot_topomap(
-                    cmp_run["maps"][:, cmp_idx], info, axes=axes[1],
-                    show=False, contours=6, sensors=True,
-                )
-                corr_value = row["absolute_spatial_correlation"]
-                fig.suptitle(
-                    f'{row["subject"]}: |r|={corr_value:.4f} '
-                    f'(reference seed {row["reference_seed"]}, component {ref_idx}; '
-                    f'comparison seed {row["comparison_seed"]}, component {cmp_idx})\n'
-                    "Spatial maps only — not artifact/neural labels; approximate standard_1020 positions",
-                    fontsize=10,
-                )
-                axes[0].set_title("Reference fit")
-                axes[1].set_title("Comparison fit")
-                fig.tight_layout(rect=(0, 0, 1, 0.88))
-                pdf.savefig(fig)
-                plt.close(fig)
-
-        fit_rows = [{
-            k: v for k, v in x.items() if k not in {"channels", "maps"}
-        } for x in results]
-        pd.DataFrame(fit_rows).to_csv(args.output_dir / "pursue_ica_stability_fit_qc_20.tsv",
-                                      sep="\t", index=False)
-        pd.DataFrame(matches).to_csv(args.output_dir / "pursue_ica_stability_map_matching_20.tsv",
-                                     sep="\t", index=False)
-        pd.DataFrame(component_matches).to_csv(
-            args.output_dir / "pursue_ica_stability_component_matches_20.tsv",
-            sep="\t", index=False,
-        )
+        # Public execution emits aggregate recurrence counts only. Participant-level
+        # component matches and scalp maps remain in-memory and are not exported.
+        recurrent_summary = summarize_recurrent_low_matches(component_matches)
         report = {
             "experiment_name": f"PURSUE selected-subject multi-seed ICA stability audit {args.max_iter}-iteration sensitivity 20",
             "max_iter": int(args.max_iter),
@@ -315,6 +293,7 @@ def main():
             "automatic_component_exclusion": False,
             "interpretation": "Exploratory decomposition stability diagnostic only; not component identity proof, artifact adjudication, or neural mechanism evidence.",
             "human_review_gate": "OPEN",
+            "cross_seed_recurrence_summary": recurrent_summary,
         }
         (args.output_dir / "pursue_ica_stability_report_20.json").write_text(
             json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
