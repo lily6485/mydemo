@@ -416,19 +416,19 @@ jobs:
           for line in log.splitlines():
               m=pattern.match(line)
               if m and 1358<=int(m.group(1))<=1363:
-                  ll_token=m.group(3).rstrip(",")
-                  try:
+              ll_token=m.group(3).rstrip(",")
+              try:
                   ll_value=float(ll_token)
-                  except ValueError:
+              except ValueError:
                   # Fixed-width Fortran LL fields can overflow; use full-precision LL_CHECK.
                   ll_value=None
-                  nd_token=m.group(4).rstrip(",")
-                  try:
+              nd_token=m.group(4).rstrip(",")
+              try:
                   nd_value=float(nd_token)
-                  except ValueError:
+              except ValueError:
                   # Fortran prints asterisks when the fixed-width nd field overflows.
                   nd_value=None
-                  records[str(int(m.group(1))) ]={"lrate":float(m.group(2)),"LL":ll_value,"LL_log_token":ll_token,"nd":nd_value,"nd_log_token":nd_token}
+              records[str(int(m.group(1))) ]={"lrate":float(m.group(2)),"LL":ll_value,"LL_log_token":ll_token,"nd":nd_value,"nd_log_token":nd_token}
           assert set(records)=={str(i) for i in range(1358,1364)},records
           assert records["1363"]["nd"] is None and set(records["1363"]["nd_log_token"])=={"*"}
           control_lines=[x.lstrip().split() for x in (stage/"optimizer_control_trace.txt").read_text().splitlines() if x.lstrip().startswith("LL_CHECK ")]
