@@ -86,8 +86,10 @@ def test_full_montage_classifier_rejects_missing_original_sensor(tmp_path):
         FULL_SCALP_27, classify_full_montage_channels,
     )
 
+    # Preserve the expected 29 EEG + 3 EOG count, but substitute an
+    # alternative montage: FC3 is absent; FC5/FC1 are present.
     names = [name for name in FULL_SCALP_27 if name != "FC3"] + [
-        "TP9", "TP10", "HEOG_R", "HEOG_L", "VEOG_L"
+        "FC5", "FC1", "TP9", "TP10", "HEOG_R", "HEOG_L", "VEOG_L"
     ]
     path = tmp_path / "channels.tsv"
     pd.DataFrame({"name": names}).to_csv(path, sep="\t", index=False)
