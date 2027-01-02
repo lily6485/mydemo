@@ -66,7 +66,7 @@ def test_full_montage_classifier_selects_original_27_channels(tmp_path):
 
     names = FULL_SCALP_27 + ["TP9", "TP10", "HEOG_R", "HEOG_L", "VEOG_L"]
     path = tmp_path / "channels.tsv"
-    pd.DataFrame({"name": names}).to_csv(path, sep="\\t", index=False)
+    pd.DataFrame({"name": names}).to_csv(path, sep="\t", index=False)
     scalp, eog, mapping, missing = classify_full_montage_channels(
         SimpleNamespace(ch_names=names), path
     )
@@ -90,6 +90,6 @@ def test_full_montage_classifier_rejects_missing_original_sensor(tmp_path):
         "TP9", "TP10", "HEOG_R", "HEOG_L", "VEOG_L"
     ]
     path = tmp_path / "channels.tsv"
-    pd.DataFrame({"name": names}).to_csv(path, sep="\\t", index=False)
+    pd.DataFrame({"name": names}).to_csv(path, sep="\t", index=False)
     with pytest.raises(ValueError, match="original 27-channel montage"):
         classify_full_montage_channels(SimpleNamespace(ch_names=names), path)
