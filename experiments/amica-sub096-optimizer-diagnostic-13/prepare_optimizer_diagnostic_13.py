@@ -134,6 +134,7 @@ def patch_helper() -> None:
         "        \"diagnostic_capture_marker.txt\",",
         "        \"optimizer_control_trace.txt\",",
         "        \"optimizer_parameter_update_trace.txt\",",
+        "        \"optimizer_update_diagnostics.txt\",",
         "        f\"if (iter == {capture_iter}) then\",",
         "    )",
         "    missing = [token for token in required if token not in verified]",
@@ -346,6 +347,7 @@ def patch_runner() -> None:
         b"diagnostic_capture_marker.txt",
         b"optimizer_control_trace.txt",
         b"optimizer_parameter_update_trace.txt",
+        b"optimizer_update_diagnostics.txt",
     )
     missing_binary_tokens = [token.decode("ascii") for token in required_binary_tokens if token not in binary_bytes]
     if missing_binary_tokens:
