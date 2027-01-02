@@ -136,3 +136,35 @@ def test_montage_channel_rename_map_rejects_unknown_sensor():
 
     with pytest.raises(ValueError, match="Channels absent from standard montage"):
         montage_channel_rename_map(["FP1", "FC3"], ["Fp1", "Fp2", "F3"])
+
+
+def test_recurrent_low_match_summary_separates_recurrent_and_single_comparison_flags():
+    from scripts.run_pursue_ica_stability_audit import summarize_recurrent_low_matches
+
+    rows = [
+        {"subject": "s1", "reference_component_index_0based": 0, "comparison_seed": 2, "absolute_spatial_correlation": .60},
+        {"subject": "s1", "reference_component_index_0based": 0, "comparison_seed": 3, "absolute_spatial_correlation": .65},
+        {"subject": "s1", "reference_component_index_0based": 1, "comparison_seed": 2, "absolute_spatial_correlation": .75},
+        {"subject": "s1", "reference_component_index_0based": 1, "comparison_seed": 3, "absolute_spatial_correlation": .95},
+        {"subject": "s1", "reference_component_index_0based": 2, "comparison_seed": 2, "absolute_spatial_correlation": .95},
+        {"subject": "s1", "reference_component_index_0based": 2, "comparison_seed": 3, "absolute_spatial_correlation": .96},
+    ]
+    summary = summarize_recurrent_low_matches(rows)
+    assert summary["n_reference_components"] == 3
+    assert summary["thresholds"]["0.80"] == {
+        "recurrent_low_both_comparisons": 1,
+        "single_comparison_low": 1,
+        "no_low_comparison": 1,
+        "total_reference_components": 3,
+    }
+
+
+def test_recurrent_low_match_summary_rejects_missing_seed_comparison():
+    import pytest
+    from scripts.run_pursue_ica_stability_audit import summarize_recurrent_low_matches
+
+    rows = [
+        {"subject": "s1", "reference_component_index_0based": 0, "comparison_seed": 2, "absolute_spatial_correlation": .60},
+    ]
+    with pytest.raises(ValueError, match="exactly two"):
+        summarize_recurrent_low_matches(rows)
