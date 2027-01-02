@@ -7,6 +7,7 @@ iteration counts and provenance; it never removes components or uploads raw EEG.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import tempfile
 from pathlib import Path
@@ -169,6 +170,8 @@ def main():
                     "n_components": row["n_components"], "n_iter": manifest["n_iter"],
                     "fit_reached_max_iter": manifest["fit_reached_max_iter"],
                     "montage_source": manifest["montage_source"],
+                    "decomposition_sha256": manifest["decomposition_sha256"],
+                    "component_maps_sha256": hashlib.sha256(np.ascontiguousarray(maps).tobytes()).hexdigest(),
                     "channels": channels, "maps": maps,
                 })
 
