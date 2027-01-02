@@ -391,6 +391,17 @@ jobs:
           records={}
           for line in log.splitlines():
               m=pattern.match(line)
+                  nd_token=m.group(4)
+                  try:
+                      nd_value=float(nd_token)
+          assert records["1362"]["nd"] is None and set(records["1362"]["nd_log_token"])=={"*"}
+          control_lines=[x.lstrip().split() for x in (stage/"optimizer_control_trace.txt").read_text().splitlines() if x.lstrip().startswith("LL_CHECK ")]
+          capture_control=[x for x in control_lines if int(x[1])==1362]
+          assert len(capture_control)==1 and math.isfinite(float(capture_control[0][11])),capture_control
+                  except ValueError:
+                      # Fortran prints asterisks when the fixed-width nd field overflows.
+                      # The full-precision finite value remains available in optimizer_control_trace.txt.
+                      nd_value=None
               if m and 1358<=int(m.group(1))<=1362:
                   records[str(int(m.group(1))) ]={"lrate":float(m.group(2)),"LL":float(m.group(3)),"nd":float(m.group(4))}
           assert set(records)=={str(i) for i in range(1358,1363)},records
