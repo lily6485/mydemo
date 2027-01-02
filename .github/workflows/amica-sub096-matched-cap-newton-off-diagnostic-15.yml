@@ -387,7 +387,7 @@ jobs:
           ui=iterations(stage/"optimizer_parameter_update_trace.txt","PARAM_UPDATE")
           assert ci==list(range(1358,1363)),ci
           assert ui==list(range(1358,1362)),ui
-          pattern=re.compile(r"^\\s*iter\\s+(\\d+)\\s+lrate\\s*=\\s*([0-9.Ee+-]+)\\s+LL\\s*=\\s*([0-9.Ee+-]+)\\s+nd\\s*=\\s*(\\S+)")
+          pattern=re.compile(r"^\s*iter\s+(\d+)\s+lrate\s*=\s*([0-9.Ee+-]+)\s+LL\s*=\s*([0-9.Ee+-]+)\s+nd\s*=\s*(\S+)")
           records={}
           for line in log.splitlines():
               m=pattern.match(line)
